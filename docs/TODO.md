@@ -203,17 +203,20 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [ ] **Not checked live (parked):** budget or timeout hit *after* a draft exists (should end `completed/best_effort` with a warning); the no-progress guard on a real run; `pass` after a real failed first revision at the default threshold; cancel *during* a run (only cancel-before-start is tested); rerun everything on the main model.
 - [ ] **Known limits:** a timeout cancels the running node mid-call, so that node's LLM call may still be billed; `search_calls` is not written to the run row.
 
-## Phase 9: Run service, CLI, first live end-to-end (2 days)
-- [ ] `services/run_service.py`: create, execute (async task), cancel, finish, orphan recovery at startup
-- [ ] `services/events.py` (EventBus with replay, persisted to `run_events`)
-- [ ] `scripts/run_once.py "your question"`
-- [ ] Full persistence of every artifact (sources, chunks, claims, evidence, revisions, citations, critiques, report, run totals)
-- **Tests to pass**
-  - [ ] Run lifecycle: `queued → running → completed`; failures set `error_code`; totals equal the `llm_calls` sum
-  - [ ] Orphaned `running` run becomes `failed/INTERRUPTED` on startup
-  - [ ] Event order: `run_started … run_finished`
-  - [ ] `/health` answers < 300 ms while a run executes (CPU work in threads)
-- **Gate:** **first live end-to-end** from the CLI: schema-valid, fully cited report; whole trace in the database; cost and time recorded
+## Phase 9: Run service, CLI, first live end-to-end (2 days) ✅ (on flash-lite)
+- [x] `services/run_service.py`: submit (queued), background execution with `MAX_CONCURRENT_RUNS` slots and `MAX_QUEUED_RUNS` waiting (`TooManyRuns`), cancel (queued runs close without starting), `recover_orphans`, `warm`
+- [x] `services/events.py` (EventBus: persisted to `run_events`, subscribers read from the DB so replay, order and `Last-Event-ID` survive a restart); agents publish through `Deps.events`
+- [x] `scripts/run_once.py "your question" [report_type]` (streams events, prints report and totals)
+- [x] Full persistence of every artifact (sources, chunks, claims, evidence, revisions, citations, critiques, report, run totals): checked on a real run
+- **Tests** (no fakes, D-022): `tests/unit/test_events_and_recovery.py` (real Postgres) and `tests/live/test_run_service_live.py` (real runs)
+  - [x] Lifecycle `queued -> running -> completed`; totals equal the `llm_calls` sum
+  - [x] Orphaned `queued/running` runs become `failed/INTERRUPTED` (finished runs untouched), traces closed, `run_finished` event written
+  - [x] Event order `run_started ... run_finished`, consecutive ids, agents in order, replay and `Last-Event-ID`, concurrent emitters
+  - [x] Event loop never blocked > 300 ms during a real run (stands in for `/health` < 300 ms; the real endpoint comes in Phase 10). Found and fixed: tokenizer load and `LLMClient` construction blocked the loop for 0.6-0.8 s
+  - [x] Queue limit (`TooManyRuns`), cancel while queued, cancel while running
+- **Gate:** met on flash-lite. First live end-to-end from the CLI: 38 s, completed/passed 0.995, full trace and event stream, 10 LLM calls. 227 tests (offline + live) green; coverage agents + graph + services 93%.
+- [ ] **Not checked (parked):** `/health` itself (Phase 10); `warning` and `revision_requested` SSE events from the API spec are not emitted yet; cost is `$0.0000` until `PRICE_*` is set in `.env`; two runs executing at once (only queue/cancel with one slot was tested); `recover_orphans` marks every queued/running run, so it must only run at startup of the only API process; a cancelled-mid-LLM-call is still billed; rerun on the main model.
+- [ ] **Writer quality (flash-lite):** the Notion run's bullets merge several claims into one run-on sentence with repeats ("$20 per user per month ... and 20 USD per user month when billed annually"). Revisit on the main model.
 
 ## Phase 10: API core (3 days)
 - [ ] `api/main.py` (app factory, lifespan loads model + FAISS, CORS, error handlers, request-ID)

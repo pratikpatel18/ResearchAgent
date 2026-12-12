@@ -32,6 +32,7 @@ class Deps:
     settings: Settings
     searcher: Any = None  # WebSearcher
     faiss: Any = None  # FaissRetriever
+    events: Any = None  # EventBus (publishes and persists); when None events are only persisted
 
 
 @dataclass
@@ -47,6 +48,9 @@ class Ctx:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
 
     async def emit(self, event: str, data: dict[str, Any]) -> None:
+        if self.deps.events is not None:
+            await self.deps.events.publish(self.run_id, event, data)
+            return
         async with self.deps.sessionmaker() as s:
             await ts.insert_event(s, self.run_id, event, data)
 

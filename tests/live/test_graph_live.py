@@ -21,8 +21,8 @@ def need_keys():
 
 @pytest.fixture(scope="module")
 def looped():
-    """A pass threshold nobody reaches forces the revision loop to run to its cap: loop, cap and best-revision rule."""
-    s = need_keys().model_copy(update={"critique_pass_threshold": 1.0, "max_revisions": 2})
+    """A pass threshold nobody reaches (1.01; model_copy skips validation) forces the revision loop to run to its cap: loop, cap and best-revision rule."""
+    s = need_keys().model_copy(update={"critique_pass_threshold": 1.01, "max_revisions": 2})
     state, llm, rid = asyncio.run(run_graph(Q, "competitor_brief", s))
     return {"state": state, "llm": llm, "rid": str(rid), "max": 2}
 

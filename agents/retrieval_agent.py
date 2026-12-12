@@ -159,7 +159,7 @@ class RetrievalAgent(BaseAgent):
 
     async def _build_candidates(self, found: list[Found]) -> list[Cand]:
         st = self.deps.settings
-        count = token_counter(st.embedding_backend, st.embedding_model)
+        count = await asyncio.to_thread(token_counter, st.embedding_backend, st.embedding_model)  # first call loads the tokenizer
         sources: dict[str, Src] = {}
         cands: list[Cand] = []
         for i, f in enumerate(found):

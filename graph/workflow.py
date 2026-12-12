@@ -37,6 +37,10 @@ def make_node(agent: BaseAgent):
         if agent.name == "critique":  # the loop reads these; they are the graph's, not the agent's, keys
             c = out["critiques"][-1]
             out = {**out, "feedback": c["feedback"], "passed": c["passed"]}
+            if agent.deps.events is not None:
+                await agent.deps.events.publish(uuid.UUID(state["run_id"]), "critique_result", {
+                    "iteration": c["iteration"], "overall_score": c["overall_score"], "passed": c["passed"],
+                    "hard_gate_failures": c["hard_gate_failures"], "feedback_count": len(c["feedback"])})
         return out
 
     return node
