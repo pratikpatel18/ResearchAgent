@@ -111,6 +111,7 @@ async def test_golden_statuses_confidences_and_conflict_group(sm):
     assert k4["conflict_group_id"] and k4["conflict_group_id"] == k5["conflict_group_id"]
     assert k1["conflict_group_id"] is None and k2["conflict_group_id"] is None
     assert k6["status"] == "unsupported" and k6["allowed_citations"] == []
+    assert k4["allowed_citations"] == ["S5-C1", "S6-C1"]  # both sides of a conflict stay citable
     assert k1["allowed_citations"] == ["S1-C1", "S2-C1"] and out["warnings"] == []
     assert k2["confidence"] == pytest.approx(0.56, abs=0.001) and k3["confidence"] == pytest.approx(0.493, abs=0.002)  # WALKTHROUGH rounds intermediates
 

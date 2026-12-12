@@ -184,7 +184,9 @@ class VerificationAgent(BaseAgent):
                 "confidence": confidence(r["n_ind"], r["rel"], r["ent"], r["status"]) if r["n_sup"] else 0.0,
                 "independent_source_count": r["n_ind"], "conflict_group_id": gid, "rationale": r["rationale"],
                 "cluster_id": p.cluster_id, "sub_query_index": p.canon.sub_query_index,
-                "allowed_citations": [v.chunk_ref for v in r["verdicts"] if v.stance == "supports"],
+                # a conflicting claim may cite the side that contradicts it, so both values stay citable
+                "allowed_citations": [v.chunk_ref for v in r["verdicts"] if v.chunk_ref in r["supports"]
+                                      or (r["status"] == "conflicting" and v.chunk_ref in r["contra"])],
                 "evidence": [{"chunk_ref": v.chunk_ref, "stance": v.stance, "extracted_value": v.extracted_value,
                               "similarity": round(float(np.dot(p.canon.vec, vecs[v.chunk_ref])), 4),
                               "strength": v.strength} for v in r["verdicts"]]})

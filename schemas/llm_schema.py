@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from schemas.report_schema import FeedbackItem
+from schemas.report_schema import ChangeItem, ConfidenceNotes, FeedbackItem, ReportSection
 
 
 class DecomposeOutput(BaseModel):
@@ -48,3 +48,13 @@ class RubricOutput(BaseModel):
         float,
     ]
     feedback: list[FeedbackItem] = []
+
+
+class SynthesisDraft(BaseModel):
+    """What the writer LLM returns; the agent adds sources, timestamps, revision and query (not LLM facts)."""
+
+    title: str = Field(min_length=5)
+    executive_summary: ReportSection
+    sections: list[ReportSection] = []
+    confidence_notes: ConfidenceNotes
+    changes_made: list[ChangeItem] = []

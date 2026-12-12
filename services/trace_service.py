@@ -170,3 +170,20 @@ async def insert_evidence(s: AsyncSession, claim_id: uuid.UUID, f: dict) -> None
         ),
         {"claim_id": claim_id, **f},
     )
+
+
+async def insert_revision(s: AsyncSession, run_id: uuid.UUID, revision: int, content: dict, markdown: str,
+                          changes: list) -> uuid.UUID:
+    r = await s.execute(
+        text("INSERT INTO report_revisions (run_id, revision, content, markdown, changes_made) VALUES "
+             "(:r, :rev, CAST(:c AS jsonb), :md, CAST(:ch AS jsonb)) RETURNING id"),
+        {"r": run_id, "rev": revision, "c": json.dumps(content), "md": markdown, "ch": json.dumps(changes)})
+    return r.scalar_one()
+
+
+async def insert_report_citation(s: AsyncSession, revision_id: uuid.UUID, section_key: str, idx: int,
+                                 claim_id: uuid.UUID | None, chunk_id: uuid.UUID) -> None:
+    await s.execute(
+        text("INSERT INTO report_citations (revision_id, section_key, statement_idx, claim_id, chunk_id) VALUES "
+             "(:rv, :k, :i, :cl, :ch) ON CONFLICT DO NOTHING"),
+        {"rv": revision_id, "k": section_key, "i": idx, "cl": claim_id, "ch": chunk_id})

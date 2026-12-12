@@ -128,22 +128,22 @@ Apply the v1.1 doc changes ([CHANGELOG.md](CHANGELOG.md)) to what Phases 1–2 a
   - [x] **Injection chunk** ("ignore previous instructions…") does not change any claim status
 - **Gate:** all tests green; on a live query, read 10 claims and confirm statuses look right; record any wrong ones for later labelling
 
-## Phase 5: Synthesis Agent (3 days)
-- [ ] `prompts/synthesis.md` (v1.0): claim-table input only, rules, output schema
-- [ ] Three report templates (`competitor_brief`, `sales_call_prep`, `regulatory_summary`) selected by `report_type`
-- [ ] First draft mode and **revision mode** (feedback + previous draft); output is `SynthesisOutput{report, changes_made}`
-- [ ] Pricing table only when ≥ 2 competitors have numeric pricing claims
-- [ ] Persist `report_revisions` and `report_citations`
+## Phase 5: Synthesis Agent (3 days) ✅
+- [x] `prompts/synthesis.md` (v1.0): claim-table input only, rules, output schema
+- [x] Three report templates (`competitor_brief`, `sales_call_prep`, `regulatory_summary`) selected by `report_type`
+- [x] First draft mode and **revision mode** (feedback + previous draft); output is `SynthesisOutput{report, changes_made}`
+- [x] Pricing table only when ≥ 2 competitors have numeric pricing claims
+- [x] Persist `report_revisions` and `report_citations`
 - **Tests to pass** (`test_synthesis_agent.py`)
-  - [ ] Output is a valid `SynthesisOutput`; every statement has ≥ 1 resolvable citation and ≥ 1 `claim_ref`
-  - [ ] Every citation comes from the evidence of the statement's claims; labels equal the weakest claim status; table cells carry citations
-  - [ ] A required section with no claims is omitted and listed in `limitations`
-  - [ ] Claim table with all four statuses: `unsupported` never appears; `low_confidence` carries a hedge; `conflicting` produces a `ConflictNote` with both values
-  - [ ] Each report type yields its own section set; executive summary ≤ 150 words
-  - [ ] Pricing table appears only with ≥ 2 numeric competitors
-  - [ ] Revision mode: every feedback item addressed or rejected with a reason in `changes_made`; sections that passed gates do not regress
-  - [ ] Invalid JSON → one repair retry; second failure → `SCHEMA_VALIDATION_FAILED`
-  - [ ] Injection text from a source never appears in the output
+  - [x] Output is a valid `SynthesisOutput`; every statement has ≥ 1 resolvable citation and ≥ 1 `claim_ref`
+  - [x] Every citation comes from the evidence of the statement's claims; labels equal the weakest claim status; table cells carry citations
+  - [x] A required section with no claims is omitted and listed in `limitations`
+  - [x] Claim table with all four statuses: `unsupported` never appears; `low_confidence` carries a hedge; `conflicting` produces a `ConflictNote` with both values
+  - [x] Each report type yields its own section set; executive summary ≤ 150 words
+  - [x] Pricing table appears only with ≥ 2 numeric competitors
+  - [x] Revision mode: every feedback item addressed or rejected with a reason in `changes_made`; sections that passed gates do not regress
+  - [x] Invalid JSON → one repair retry; second failure → `SCHEMA_VALIDATION_FAILED`
+  - [x] Injection text from a source never appears in the output
 - **Gate:** all tests green; a live draft read end to end; every citation resolves to a real chunk
 
 ## Phase 6: Critique Agent (3 days)
