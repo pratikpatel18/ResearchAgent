@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     llm_model_fallback: str = ""  # used when the main model stays overloaded (503/429); empty = no fallback
     llm_model_fast_fallback: str = ""
     llm_send_temperature: bool = True
+    llm_tpm_limit: int = 0  # tokens per minute per model to stay under (0 = no client-side throttle); Groq free tier: 8000
     price_in_per_mtok: float = 0
     price_out_per_mtok: float = 0
     price_fast_in_per_mtok: float = 0

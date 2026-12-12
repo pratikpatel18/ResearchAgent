@@ -1,6 +1,7 @@
-"""Live tests: real Gemini, real Tavily/SerpAPI, real MiniLM, real Postgres. Run with `pytest -m live`.
+"""Live tests: real Groq, real Tavily/SerpAPI, real MiniLM, real Postgres. Run with `pytest -m live`.
 They assert invariants the system must always satisfy, never exact LLM output. No fakes (project rule)."""
 import asyncio
+import os
 
 import pytest
 from sqlalchemy import text
@@ -9,10 +10,23 @@ from config import get_settings
 from db.session import make_engine
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _groq_only():
+    """Project rule: every live test runs on Groq, never Gemini. Scoped to live test modules (env beats .env)."""
+    old = os.environ.get("LLM_PROVIDER")
+    os.environ["LLM_PROVIDER"] = "groq"
+    get_settings.cache_clear()
+    yield
+    if old is None:
+        os.environ.pop("LLM_PROVIDER", None)
+    else:
+        os.environ["LLM_PROVIDER"] = old
+    get_settings.cache_clear()
+
+
 def have_keys(s) -> bool:
     """The key of the configured LLM provider plus the search key."""
-    llm = s.groq_api_key if s.llm_provider == "groq" else s.gemini_api_key
-    return bool(llm.get_secret_value() and s.tavily_api_key.get_secret_value())
+    return bool(s.groq_api_key.get_secret_value() and s.tavily_api_key.get_secret_value())
 
 
 QUERIES = [

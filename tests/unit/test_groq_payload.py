@@ -29,3 +29,43 @@ def test_provider_switch():
 def test_gpt_oss_models_get_low_reasoning_effort_and_other_models_do_not():
     assert groq_payload("openai/gpt-oss-20b", "p", None, None, None)["reasoning_effort"] == "low"
     assert "reasoning_effort" not in groq_payload("qwen/qwen3.8-27b", "p", None, None, None)
+
+
+# ---- TokenThrottle: pure scheduling logic with an injected clock (no LLM, no network)
+async def test_throttle_books_immediately_under_the_limit_and_waits_for_the_window_when_over():
+    from services.llm_client import TokenThrottle
+
+    now = [0.0]
+    slept: list[float] = []
+
+    async def sleep(s: float) -> None:
+        slept.append(s)
+        now[0] += s
+
+    TokenThrottle._used.clear()
+    th = TokenThrottle(1000, headroom=1.0, clock=lambda: now[0], sleep=sleep)
+    a = await th.reserve("m", 600)
+    await th.reserve("m", 300)
+    assert slept == []                           # 900 <= 1000: no waiting
+    th.settle(a, 100)                            # the real count replaces the estimate (600 -> 100)
+    await th.reserve("m", 500)
+    assert slept == []                           # 100 + 300 + 500 = 900
+    await th.reserve("m", 400)                   # 1300 > 1000: must wait until the first booking leaves the window
+    assert slept and 59.9 < now[0] < 60.5
+    await th.reserve("other-model", 1000)        # models have separate budgets
+    assert len(slept) == 1
+
+
+async def test_throttle_lets_a_request_larger_than_the_whole_budget_through_on_an_empty_window():
+    from services.llm_client import TokenThrottle
+
+    TokenThrottle._used.clear()
+    th = TokenThrottle(1000, headroom=1.0, clock=lambda: 0.0, sleep=lambda s: (_ for _ in ()).throw(AssertionError("slept")))  # type: ignore[arg-type,return-value]
+    await th.reserve("m", 5000)  # can never fit: the provider decides
+
+
+def test_token_estimate_counts_prompt_system_schema_and_a_longer_answer_for_json():
+    from services.llm_client import estimate_tokens
+
+    assert estimate_tokens("x" * 3500, None, None) == 1000 + 800
+    assert estimate_tokens("x" * 3500, "y" * 350, {"a": 1}) > 1000 + 100 + 1500

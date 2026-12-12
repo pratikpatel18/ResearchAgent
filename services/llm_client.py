@@ -11,7 +11,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, TypeVar
+from typing import Any, ClassVar, Literal, Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -169,6 +169,55 @@ REPAIR_PROMPT = (
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
 
+class TokenThrottle:
+    """Spends a per-model tokens-per-minute budget evenly instead of hitting the provider's 429 and waiting out its
+    retry-after. State is shared by every client in the process (the provider's limit is per organisation and model).
+    shortcut: the output size is guessed before the call and corrected with the real count after it; a second process
+    sharing the same key is not seen (the 429 + retry-after path still covers it)."""
+
+    WINDOW = 60.0
+    _used: ClassVar[dict[str, list[list[float]]]] = {}  # model -> [[time, tokens], ...]
+
+    def __init__(self, limit: int, headroom: float = 0.9, clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], Awaitable[None]] | None = None):
+        import asyncio
+
+        self.limit, self.headroom, self._clock = limit, headroom, clock
+        self._sleep = sleep or asyncio.sleep
+
+    async def reserve(self, model: str, tokens: int) -> list[float]:
+        """Wait until `tokens` fit in the last minute's budget, then book them. A request bigger than the whole
+        budget goes through once the window is empty (it can never fit; the provider decides)."""
+        cap = self.limit * self.headroom
+        used = self._used.setdefault(model, [])
+        while True:
+            now = self._clock()
+            used[:] = [e for e in used if now - e[0] < self.WINDOW]
+            total = sum(e[1] for e in used)
+            if total + tokens <= cap or not used:
+                entry = [now, float(tokens)]
+                used.append(entry)  # booked before any await: concurrent callers see it
+                return entry
+            over, freed = total + tokens - cap, 0.0
+            wait = self.WINDOW
+            for e in sorted(used):
+                freed += e[1]
+                if freed >= over:
+                    wait = e[0] + self.WINDOW - now
+                    break
+            await self._sleep(max(wait, 0.05) + 0.05)
+
+    @staticmethod
+    def settle(entry: list[float], actual: int) -> None:
+        entry[1] = float(actual)
+
+
+def estimate_tokens(prompt: str, system: str | None, json_schema: dict[str, Any] | None) -> int:
+    """~3.5 characters per token in, plus a guess for the answer (JSON answers are longer)."""
+    chars = len(prompt) + len(system or "") + (len(json.dumps(json_schema)) if json_schema else 0)
+    return int(chars / 3.5) + (1500 if json_schema else 800)
+
+
 def _strip_fence(s: str) -> str:
     return _FENCE.sub("", s.strip())
 
@@ -194,6 +243,7 @@ class LLMClient:
 
         self._wait = retry_wait or wait
         self._attempts = 6 if settings.llm_provider == "groq" else 3  # Groq's limit is per minute: a few waits clear it
+        self._throttle = TokenThrottle(settings.llm_tpm_limit) if settings.llm_tpm_limit > 0 else None
 
     def _model_and_prices(self, tier: Tier) -> tuple[str, float, float]:
         s = self.s
@@ -211,7 +261,11 @@ class LLMClient:
             retry=retry_if_exception_type(TransientLLMError), reraise=True,
         ):
             with attempt:
-                return await self.backend.generate(model, prompt, system, temp, json_schema)
+                entry = await self._throttle.reserve(model, estimate_tokens(prompt, system, json_schema)) if self._throttle else None
+                out, tin, tout = await self.backend.generate(model, prompt, system, temp, json_schema)  # a failed call keeps its estimate booked
+                if entry is not None:
+                    self._throttle.settle(entry, tin + tout)  # type: ignore[union-attr]
+                return out, tin, tout
         raise AssertionError("unreachable")  # pragma: no cover
 
     async def _call(
