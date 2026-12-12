@@ -57,12 +57,16 @@ class RunService:
 
     # ---- lifecycle
     async def submit(self, query: str, report_type: str = "competitor_brief",
-                     options: ResearchOptions | dict[str, Any] | None = None) -> uuid.UUID:
+                     options: ResearchOptions | dict[str, Any] | None = None, *, api_key_id: uuid.UUID | None = None,
+                     idempotency_key: str | None = None, request_hash: str | None = None,
+                     metadata: dict[str, Any] | None = None) -> uuid.UUID:
         o = options if isinstance(options, ResearchOptions) else ResearchOptions(**(options or {}))
         if len(self._tasks) - len(self._started) >= self.settings.max_queued_runs:
             raise TooManyRuns(f"{self.settings.max_queued_runs} runs are already waiting")
         async with self.sm() as s:
-            rid = await ts.create_run(s, query, report_type, config=o.model_dump(), max_iterations=o.max_iterations)
+            rid = await ts.create_run(s, query, report_type, config=o.model_dump(), max_iterations=o.max_iterations,
+                                      api_key_id=api_key_id, idempotency_key=idempotency_key,
+                                      request_hash=request_hash, metadata=metadata)
         task = asyncio.create_task(self._execute(rid, query, report_type, o))
         self._tasks[rid] = task
         task.add_done_callback(lambda _t: self._tasks.pop(rid, None))

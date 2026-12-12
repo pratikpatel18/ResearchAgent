@@ -1,0 +1,54 @@
+"""FastAPI app factory. One Uvicorn worker only: the event bus and rate limiter are in-process (docs/API.md section 12)."""
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from api import errors
+from api.deps import RateLimiter, hash_key
+from api.routers import health, research
+from config import Settings, get_settings
+from services.run_service import RunService
+
+DASHBOARD_ORIGIN = "http://localhost:8501"
+
+
+def create_app(settings: Settings | None = None, service: RunService | None = None) -> FastAPI:
+    """`service` is injectable so tests can choose the settings a real RunService runs with."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        s = settings or get_settings()
+        svc = service or RunService.create(s)  # warm(): loads the embedding model and tokenizer once
+        app.state.settings, app.state.service, app.state.sessionmaker = s, svc, svc.sm
+        app.state.limiter, app.state.warm = RateLimiter(), True
+        await svc.recover_orphans()
+        async with svc.sm() as ses:  # the API_KEY env var seeds the first key
+            await ses.execute(text("INSERT INTO api_keys (name, key_hash) VALUES ('default', :h) ON CONFLICT (key_hash) DO NOTHING"),
+                              {"h": hash_key(s.api_key.get_secret_value())})
+            await ses.commit()
+        yield
+        if service is None:
+            await svc.aclose()
+
+    app = FastAPI(title="Research Agent API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(CORSMiddleware, allow_origins=[DASHBOARD_ORIGIN], allow_methods=["*"], allow_headers=["*"],
+                       expose_headers=["X-Request-ID", "Retry-After"])
+
+    @app.middleware("http")
+    async def request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
+        request.state.request_id = f"req_{uuid.uuid4().hex[:8]}"
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.request_id
+        if (rate := getattr(request.state, "rate", None)):
+            response.headers.setdefault("X-RateLimit-Limit", str(rate[0]))
+            response.headers.setdefault("X-RateLimit-Remaining", str(rate[1]))
+        return response
+
+    errors.install(app)
+    app.include_router(health.router)
+    app.include_router(research.router)
+    return app

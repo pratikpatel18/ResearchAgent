@@ -45,6 +45,9 @@ markers = ["live: uses real Gemini/Tavily/MiniLM and costs quota; run with `pyte
 [tool.ruff]
 line-length = 110
 
+[tool.ruff.lint.per-file-ignores]
+"api/**" = ["B008"]  # FastAPI declares dependencies as default arguments (Depends, Query)
+
 [tool.mypy]
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]

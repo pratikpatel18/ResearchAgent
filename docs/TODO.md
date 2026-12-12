@@ -231,18 +231,21 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [ ] Still open from before: `PRICE_*` unset (cost is $0), CI never run, retry/fallback tests deleted (D-022), quality on Groq models unread, `.env` has Groq-tuned settings (`JUDGE_CLUSTERS_PER_CALL=1`, `EXTRACT_CHUNKS_PER_CALL=5`, `RUN_TIMEOUT_SECONDS=3600`, `LLM_TPM_LIMIT=8000`).
 - **Rule for later phases:** do not claim a phase "perfect" while this block is open; report it as "built, offline-tested, live checks pending".
 
-## Phase 10: API core (3 days)
-- [ ] `api/main.py` (app factory, lifespan loads model + FAISS, CORS, error handlers, request-ID)
-- [ ] `api/deps.py`: API-key auth (hashed), rate limit, idempotency, DB session
-- [ ] Endpoints: `POST /research`, `GET /research`, `GET /research/{id}`, `GET /health`
-- **Tests to pass** (`tests/integration/test_api_core.py`)
-  - [ ] Missing, wrong and revoked key → 401
-  - [ ] 202 within 500 ms with `run_id` and links; 422 for a 3-character query
-  - [ ] 11th POST in a minute → 429 with `Retry-After`; full queue → `TOO_MANY_RUNS`
-  - [ ] Same `Idempotency-Key` returns the same `run_id`; different body → 409 `IDEMPOTENCY_CONFLICT`
-  - [ ] Running vs completed vs failed response shapes match [API.md](API.md)
-  - [ ] Error envelope shape on every error; no stack traces
-- **Gate:** all API core tests green; curl/PowerShell example from [API.md](API.md) works against a live run
+## Phase 10: API core (3 days) (code and offline tests done; live-run gate pending)
+- [x] `api/main.py` (app factory, lifespan: warm-up + orphan recovery + seed key from `API_KEY`, CORS for the dashboard origin, error handlers, request-ID middleware); FAISS load comes with Phase 12 (`/health` reports an absent index as ready)
+- [x] `api/deps.py`: API-key auth (SHA-256 hashed, constant-time compare, revoked check), per-key sliding-window rate limit, idempotency (in `POST /research`), DB session via the service
+- [x] Endpoints: `POST /research` (202, `?wait=true` up to 15 s), `GET /research` (filters, sort, pagination), `GET /research/{id}` (queued/running/completed/failed shapes), `GET /health`
+- **Tests** (`tests/integration/test_api_core.py`, real Postgres + real RunService; no LLM or search is called because the test settings have no Groq key, so a started run fails in milliseconds)
+  - [x] Missing, wrong and revoked key -> 401 (`UNAUTHORIZED` / `KEY_REVOKED`)
+  - [x] 202 in < 500 ms with `run_id` and links; 422 for a 3-character query; 400 malformed JSON
+  - [x] 11th POST in a minute -> 429 `RATE_LIMITED` + `Retry-After`; full queue -> `TOO_MANY_RUNS`
+  - [x] Same `Idempotency-Key` returns the same `run_id`; different body -> 409 `IDEMPOTENCY_CONFLICT`
+  - [x] Failed, running and completed response shapes (completed uses the newest real completed run in the dev DB)
+  - [x] Error envelope on every error; no stack traces (a deliberately crashing route returns a generic 500)
+  - [x] List filters, sort, pagination and filter validation; `/health` < 300 ms, no auth; orphan runs become `failed/INTERRUPTED` at startup
+- [x] Real server check: `uvicorn api.main:create_app --factory --workers 1` served `/health` (7 ms), 401, list, 422 and `/docs`
+- **Gate:** NOT met yet: `POST /research` against a **live Groq run** from curl/PowerShell is pending (Groq daily token cap; see the PENDING block above). 218 offline tests green, ruff and mypy clean.
+- [ ] Not done / risks: `POST /research` end to end with a real run through the API; `?wait=true` only tested with a run that fails fast; rate limiter is per process (one worker only); `GET /research` total uses a separate count query (no snapshot consistency); the CORS origin is fixed; no max-body-size limit yet (needed with uploads in Phase 11/12); `/health` does not check the FAISS index until Phase 12.
 
 ## Phase 11: API extras (3 days)
 - [ ] `/report` (json, md, docx), `/trace?since_step`, `/sources`, `/claims`, `/citations`, `/revisions`

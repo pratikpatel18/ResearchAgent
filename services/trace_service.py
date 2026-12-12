@@ -9,13 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 async def create_run(
     s: AsyncSession, query: str, report_type: str = "competitor_brief",
     config: dict | None = None, max_iterations: int = 3, api_key_id: uuid.UUID | None = None,
+    idempotency_key: str | None = None, request_hash: str | None = None, metadata: dict | None = None,
 ) -> uuid.UUID:
     row = await s.execute(
         text(
-            "INSERT INTO research_runs (query, report_type, config, max_iterations, api_key_id) "
-            "VALUES (:q, CAST(:rt AS report_type), CAST(:cfg AS jsonb), :mi, :ak) RETURNING id"
+            "INSERT INTO research_runs (query, report_type, config, max_iterations, api_key_id, idempotency_key, "
+            "request_hash, metadata) VALUES (:q, CAST(:rt AS report_type), CAST(:cfg AS jsonb), :mi, :ak, :ik, :rh, "
+            "CAST(:md AS jsonb)) RETURNING id"
         ),
-        {"q": query, "rt": report_type, "cfg": json.dumps(config or {}), "mi": max_iterations, "ak": api_key_id},
+        {"q": query, "rt": report_type, "cfg": json.dumps(config or {}), "mi": max_iterations, "ak": api_key_id,
+         "ik": idempotency_key, "rh": request_hash, "md": json.dumps(metadata or {})},
     )
     await s.commit()
     return row.scalar_one()
