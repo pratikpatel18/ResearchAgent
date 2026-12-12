@@ -16,6 +16,15 @@ def load_prompt(name: str) -> tuple[str, str]:
     return m.group(1), text
 
 
+def load_part(name: str, part: str) -> str:
+    """One `<!-- part:NAME -->` section of a multi-part prompt file."""
+    _, text = load_prompt(name)
+    m = re.search(rf"<!-- part:{re.escape(part)} -->\n(.*?)(?=<!-- part:|\Z)", text, re.DOTALL)
+    if not m:
+        raise ValueError(f"prompts/{name}.md has no part {part!r}")
+    return m.group(1)
+
+
 def render(template: str, **values: object) -> str:
     """Replace {name} placeholders only (JSON braces in prompts are left alone)."""
     for k, v in values.items():

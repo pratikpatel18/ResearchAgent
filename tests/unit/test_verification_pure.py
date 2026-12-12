@@ -1,0 +1,178 @@
+import numpy as np
+import pytest
+
+from agents.verification_pure import (
+    Ext,
+    cluster_extractions,
+    compare_values,
+    confidence,
+    decide_status,
+    independence_groups,
+    normalise_period,
+    normalise_value,
+    numbers_agree,
+    periods_compatible,
+    pick_canonical,
+    split_by_value,
+)
+
+
+# ---------- decide_status ----------
+@pytest.mark.parametrize("n_ind,contra,n_sup,want", [
+    (0, False, 0, "unsupported"), (3, True, 0, "unsupported"),  # nothing supports -> unsupported even if contradicted
+    (2, True, 2, "conflicting"), (1, True, 1, "conflicting"),
+    (2, False, 2, "verified"), (3, False, 3, "verified"),
+    (1, False, 1, "low_confidence"), (1, False, 2, "low_confidence"),  # two supports but one independent group
+])
+def test_decide_status(n_ind, contra, n_sup, want):
+    assert decide_status(n_ind, contra, n_sup, 2) == want
+
+
+def test_decide_status_respects_min_independent():
+    assert decide_status(1, False, 1, 1) == "verified" and decide_status(2, False, 2, 3) == "low_confidence"
+
+
+# ---------- numbers_agree / compare_values ----------
+@pytest.mark.parametrize("a,b,want", [
+    ("15.0%", "15%", True), ("15%", "10%", False),
+    ("$49/mo", "$588/yr", True), ("$59/month", "$708/year", True), ("$59/month", "$49/month", False),
+    ("1,200", "1.2k", True), ("2.5M", "2500000", True),
+    ("100", "102", True), ("100", "103", False), ("100", "98", True), ("100", "97", False),  # +-2% edges
+    ("59 USD/month", "$708/yr", True), ("€49/mo", "€588/yr", True),
+])
+def test_numbers_agree(a, b, want):
+    assert numbers_agree(a, b) is want
+
+
+@pytest.mark.parametrize("a,b", [
+    ("$49/mo", "€49/mo"), ("49 USD/month", "49 EUR/month"),  # currency differs
+    ("15%", "15 percentage points"), ("15%", "15pp"),  # percent vs points
+    ("15%", "$15"), ("3 users", "3 GB"), ("abc", "15%"), (None, "15%"), ("", ""),
+])
+def test_incomparable_is_not_a_conflict(a, b):
+    assert compare_values(a, b) == "incomparable" and not numbers_agree(a, b)
+
+
+def test_normalise_value_details():
+    assert normalise_value("$708/yr").amount == pytest.approx(59) and normalise_value("$708/yr").currency == "USD"
+    assert normalise_value("59 per month").kind == "money"  # billing basis implies a price
+    assert normalise_value("$1,200 per quarter").amount == pytest.approx(400)
+    assert normalise_value("10% across all plans").kind == "percent"
+    assert normalise_value("up to 3 users").unit_word == "user"
+    assert normalise_value("Q3 2025 was strong") is not None  # 2025 parsed; Q3 not mistaken for a number
+    assert normalise_value("15pp").kind == "points" and normalise_value("15 percentage points").kind == "points"
+    assert normalise_value("no digits here") is None
+
+
+# ---------- periods ----------
+@pytest.mark.parametrize("raw,want", [
+    ("2026", "2026"), ("FY2026", "2026"), ("2025-Q3", "2025-Q3"), ("Q3 2025", "2025-Q3"), ("2025q3", "2025-Q3"),
+    ("2026-02", "2026-02"), ("2026-02-15", "2026-02"), ("February 2026", "2026-02"), ("Mar 2026", "2026-03"),
+    ("March 5, 2026", "2026-03"), ("sometime", None), (None, None), ("2026-13", None),
+])
+def test_normalise_period(raw, want):
+    assert normalise_period(raw) == want
+
+
+@pytest.mark.parametrize("a,b,want", [
+    ("2025", "2026", False), ("2025-Q3", "2026", False), (None, "2026", True), ("2026", None, True),
+    ("2026", "2026-02", True), ("2026-Q1", "2026-02", True), ("2026-Q1", "2026-Q2", False),
+    ("2026-01", "2026-02", False), ("2026-02", "Feb 2026", True), ("garbage", "2026", True),
+])
+def test_periods_compatible(a, b, want):
+    assert periods_compatible(a, b) is want
+
+
+# ---------- confidence ----------
+def test_confidence_bounds_cap_and_monotonic():
+    assert confidence(2, 0.6, 0.925, "verified") == pytest.approx(0.689, abs=0.001)  # WALKTHROUGH K1
+    assert confidence(1, 0.9, 0.9, "low_confidence") == pytest.approx(0.56, abs=0.001)  # K2
+    assert confidence(1, 0.6, 0.9, "conflicting") == 0.4  # capped
+    assert confidence(5, 1.0, 1.0, "verified") == 1.0 and confidence(0, 0.0, 0.0, "unsupported") == 0.0
+    vals = [confidence(n, 0.6, 0.9, "verified") for n in range(5)]
+    assert vals == sorted(vals) and vals[3] == vals[4]  # increases with independent sources, saturating at 3
+
+
+# ---------- independence ----------
+LOOKUP = {
+    "S1": {"publisher_group": "techdaily.example"}, "S2": {"publisher_group": "saasweekly.example"},
+    "S3": {"publisher_group": "wire"}, "S7": {"publisher_group": "wire", "duplicate_of": "S3"},
+    "S9": {"publisher_group": "other.example", "duplicate_of": "S1"},  # syndicated copy on a different domain
+    "S10": {"publisher_group": "techdaily.example"},
+}
+
+
+def test_independence_groups():
+    assert len(independence_groups(["S1", "S2"], LOOKUP)) == 2
+    assert len(independence_groups(["S1", "S10"], LOOKUP)) == 1  # same domain counts once
+    assert len(independence_groups(["S3", "S7"], LOOKUP)) == 1  # same publisher group + duplicate
+    assert len(independence_groups(["S1", "S9"], LOOKUP)) == 1  # duplicate_of collapses across domains
+    assert independence_groups(["S7"], LOOKUP) == {"wire"}  # copy resolves to the original's group
+    assert independence_groups([], LOOKUP) == set()
+
+
+# ---------- canonical claim / split ----------
+def ext(text="Acme Pro costs $59/mo", value="59", unit="USD/month", ref="S1-C1", rel=0.6, rank=0, period="2026", **kw):
+    return Ext(text, kw.get("subject", "Acme Pro"), "price", value, unit, period, ref, rel, rank, 0)
+
+
+def test_same_fact_from_three_chunks_one_canonical_three_evidence_candidates():
+    g = [ext(ref="S1-C1", rel=0.6, rank=2), ext(ref="S2-C1", rel=0.9, rank=1), ext(ref="S3-C1", rel=0.6, rank=0)]
+    groups = split_by_value(g)
+    assert len(groups) == 1 and len(groups[0]) == 3
+    assert pick_canonical(groups[0]).chunk_ref == "S2-C1"  # most reliable wins
+
+
+def test_canonical_ties_broken_by_specific_value_then_rank():
+    a, b = ext(value="59", ref="A", rank=5), ext(value="59.00", ref="B", rank=9)
+    assert pick_canonical([a, b]).chunk_ref == "B"  # more specific value
+    assert pick_canonical([ext(ref="A", rank=5), ext(ref="B", rank=2)]).chunk_ref == "B"  # better rank
+
+
+def test_disagreeing_values_split_into_one_group_each():
+    g = [ext(value="15", unit="percent", ref="S5"), ext(value="10", unit="percent", ref="S6"),
+         ext(value="15.0", unit="percent", ref="S7")]
+    groups = split_by_value(g)
+    assert [sorted(e.chunk_ref for e in x) for x in groups] == [["S5", "S7"], ["S6"]]
+
+
+def test_billing_basis_and_missing_values_do_not_split():
+    assert len(split_by_value([ext(value="59", unit="USD/month"), ext(value="708", unit="USD/year"),
+                               ext(value=None, unit=None)])) == 1
+    assert len(split_by_value([ext(value="49", unit="USD/month"), ext(value="49", unit="EUR/month")])) == 1
+
+
+# ---------- clustering ----------
+def vec(*xs):
+    v = np.array(xs, dtype="float32")
+    return v / np.linalg.norm(v)
+
+
+def test_clustering_rules():
+    same = vec(1, 0.1, 0)
+    e1 = ext(period="2026"); e1.vec = same
+    e2 = ext(period=None, ref="S2-C1"); e2.vec = same  # missing period: compatible
+    e3 = ext(period="2025-Q3", ref="S4-C1"); e3.vec = same  # explicit different period -> own cluster
+    e4 = ext(subject="Chartwell", ref="S5-C1"); e4.vec = same  # different subject
+    e5 = ext(ref="S6-C1"); e5.vec = vec(0, 1, 0)  # similar subject but unrelated text (cosine 0)
+    got = cluster_extractions([e1, e2, e3, e4, e5])
+    assert [[e.chunk_ref for e in c] for c in got] == [["S1-C1", "S2-C1"], ["S4-C1"], ["S5-C1"], ["S6-C1"]]
+
+
+# ---------- regressions from the live run: different tiers/rates are not conflicts ----------
+def test_per_unit_rate_is_not_comparable_to_a_monthly_price():
+    assert compare_values("$0.28 per 1,000 events", "$438/month") == "incomparable"
+    assert compare_values("$0.28 per 1,000 events", "$0.30 per 1,000 events") == "disagree"
+    assert compare_values("$15 per user per month", "$15/user/month") == "agree"
+
+
+def test_tiers_and_billing_cadence_do_not_disagree():
+    from agents.verification_pure import truly_disagree
+
+    a = ext("Mixpanel Growth costs $438/month for 5M events billed yearly.", value="438", subject="Growth")
+    b = ext("Mixpanel Growth costs $613/month for 5M events billed monthly.", value="613", subject="Growth")
+    c = ext("Mixpanel Growth costs $1,635/month for 20M events.", value="1635", subject="Growth")
+    d = ext("Mixpanel Growth costs $450/month for 5M events billed yearly.", value="450", subject="Growth")
+    assert not truly_disagree(a, b) and not truly_disagree(a, c)  # cadence differs / volume differs
+    assert truly_disagree(a, d)  # same tier and cadence, different price: a real conflict
+    assert [len(g) for g in split_by_value([a, b, c])] == [1, 1, 1]

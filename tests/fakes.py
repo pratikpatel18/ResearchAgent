@@ -28,6 +28,8 @@ class FakeLLM:
     async def complete_json(self, schema: type[BaseModel], prompt: str, *, purpose: str, **kw: Any) -> Any:
         self.calls.append({"purpose": purpose, "prompt": prompt, **kw})
         item = self._next(purpose)
+        if callable(item):  # responder: item(prompt) -> dict / JSON / model
+            item = item(prompt)
         if isinstance(item, schema):
             return item
         if isinstance(item, str):

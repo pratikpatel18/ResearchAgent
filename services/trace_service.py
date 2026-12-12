@@ -145,3 +145,28 @@ async def insert_chunk(s: AsyncSession, run_id: uuid.UUID, f: dict) -> uuid.UUID
         {"run_id": run_id, **f},
     )
     return r.scalar_one()
+
+
+async def insert_claim(s: AsyncSession, run_id: uuid.UUID, f: dict) -> uuid.UUID:
+    r = await s.execute(
+        text(
+            "INSERT INTO claims (run_id, claim_ref, cluster_id, text, subject, predicate, value, unit, time_period, "
+            "sub_query_index, status, confidence, independent_source_count, conflict_group_id, rationale) VALUES "
+            "(:run_id, :claim_ref, :cluster_id, :text, :subject, :predicate, :value, :unit, :time_period, "
+            ":sub_query_index, CAST(:status AS claim_status), :confidence, :independent_source_count, "
+            ":conflict_group_id, :rationale) RETURNING id"
+        ),
+        {"run_id": run_id, **f},
+    )
+    return r.scalar_one()
+
+
+async def insert_evidence(s: AsyncSession, claim_id: uuid.UUID, f: dict) -> None:
+    await s.execute(
+        text(
+            "INSERT INTO claim_evidence (claim_id, chunk_id, stance, extracted_value, similarity, strength, excerpt) "
+            "VALUES (:claim_id, :chunk_id, CAST(:stance AS evidence_stance), :extracted_value, :similarity, "
+            ":strength, :excerpt) ON CONFLICT (claim_id, chunk_id) DO NOTHING"
+        ),
+        {"claim_id": claim_id, **f},
+    )

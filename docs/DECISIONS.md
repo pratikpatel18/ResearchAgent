@@ -21,6 +21,7 @@
 | D-015 | 2026-12-12 | SDK structured-output and temperature support; provider switched to Gemini | Closed |
 | D-016 | 2026-12-12 | Golden draft-1 coverage is 0.667 by the template rule, not 0.60 | Accepted |
 | D-017 | 2026-12-12 | Identical text on different sources is kept and marked, not dropped | Accepted |
+| D-018 | 2026-12-12 | Two values conflict only if subject, period and qualifiers (volume, billing cadence, per-unit rate) match | Accepted |
 
 ---
 
@@ -53,3 +54,5 @@
 **D-016 Golden coverage figure.** *Context:* WALKTHROUGH §8-9 quotes a draft-1 coverage ratio of 0.60, but REPORT_TEMPLATES' rule (sections present or listed + sub-queries with a statement, over required sections + sub-queries) gives 4/6 = 0.667 for that draft. *Decision:* keep the fixtures as written (`expected_critique_1.json` still says completeness 0.60, overall 0.710) and treat 0.60 as illustrative; the golden test asserts only `coverage < 1.0` for draft 1 and `== 1.0` for draft 2. *Consequence:* Phase 6 recomputes the ratio in code; if it uses the template rule, update `expected_critique_1.json` (completeness 0.667 -> overall 0.7168) and this record.
 
 **D-017 Exact duplicates.** *Context:* AGENTS §3 says "drop exact `content_hash` duplicates", but WALKTHROUGH S7 is a word-for-word copy of S3 that must survive with `duplicate_of = S3` so the independence filter can collapse it. *Decision:* exact duplicates are dropped only inside one source (same URL, also across sub-queries); identical text on a different source is kept and marked `duplicate_of` (cosine > 0.95). *Consequence:* syndicated copies reach Verification as evidence candidates that count once.
+
+**D-018 Qualifier-aware conflicts.** *Context:* the first live run flagged 8 of 15 claims as conflicting: Mixpanel Growth at 5M events billed yearly ($438), billed monthly ($613) and 20M events ($1,635) are different products, and a per-1,000-events rate was compared with a monthly price. *Decision:* values disagree only when subject, predicate family, period and qualifiers match (other quantities in the text and billing cadence; a missing qualifier is unknown, not different), and a per-unit rate is never comparable to a billing-period price. Conflict groups are built across text clusters on that rule. *Consequence:* the second live run showed 3 conflicts of 13, all real source disagreements. *Limit:* qualifiers come from the claim text, so an extractor that drops the volume from a claim can still produce a false conflict.
