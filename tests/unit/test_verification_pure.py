@@ -176,3 +176,37 @@ def test_tiers_and_billing_cadence_do_not_disagree():
     assert not truly_disagree(a, b) and not truly_disagree(a, c)  # cadence differs / volume differs
     assert truly_disagree(a, d)  # same tier and cadence, different price: a real conflict
     assert [len(g) for g in split_by_value([a, b, c])] == [1, 1, 1]
+
+
+# ---------- regressions from the regulatory live run: paraphrased subjects/predicates must still cluster ----------
+def test_predicate_families_group_date_like_predicates():
+    from agents.verification_pure import predicate_family
+
+    fam = {predicate_family(p) for p in ("compliance deadline", "application date", "effective date",
+                                         "obligation effective date", "effective dates", "applies from")}
+    assert fam == {"date"} and predicate_family("launch") == "launch" and predicate_family("price") == "price"
+
+
+def test_subject_containment_but_not_unrelated_overlap():
+    from agents.verification_pure import subjects_match
+
+    assert subjects_match("Annex III systems", "EU AI Act Annex III high-risk systems")
+    assert subjects_match("Acme Pro", "Acme Analytics Pro plan")
+    assert not subjects_match("Annex I product-embedded systems", "Annex III systems")  # different annex
+    assert not subjects_match("Acme Pro", "Chartwell list prices") and not subjects_match("Heap", "Mixpanel")
+
+
+def test_paraphrased_annex_iii_date_claims_form_one_cluster_but_annex_i_stays_apart():
+    same = vec(1, 0.2, 0)
+    mk = lambda subj, pred, tp, ref: _e(subj, pred, tp, ref)
+
+    def _e(subj, pred, tp, ref):
+        e = Ext("x", subj, pred, tp, None, tp, ref, 0.6, 0, 0)
+        e.vec = same
+        return e
+
+    exts = [mk("Annex III systems", "compliance deadline", "2027-12", "S1-C1"),
+            mk("EU AI Act Annex III high-risk systems", "application date", "2027-12", "S2-C1"),
+            mk("High-risk Annex III", "effective date", "2027-12", "S3-C1"),
+            mk("Annex I product-embedded systems", "compliance deadline", "2028-08", "S4-C1")]
+    assert [[e.chunk_ref for e in c] for c in cluster_extractions(exts)] == [["S1-C1", "S2-C1", "S3-C1"], ["S4-C1"]]

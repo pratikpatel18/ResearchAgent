@@ -65,6 +65,12 @@ class Backend(Protocol):
 
 
 log = logging.getLogger(__name__)
+try:  # the google-genai SDK raises its own httpx2 errors, which are not subclasses of httpx's
+    import httpx2
+
+    _NET_ERRORS: tuple[type[BaseException], ...] = (TimeoutError, httpx.TransportError, httpx2.TransportError)
+except ImportError:  # pragma: no cover
+    _NET_ERRORS = (TimeoutError, httpx.TransportError)
 _TRANSIENT_CODES = {408, 429, 500, 502, 503, 504, 529}
 
 
@@ -90,7 +96,7 @@ class GeminiBackend:
             code = int(getattr(e, "code", 0) or 0)
             cls = TransientLLMError if code in _TRANSIENT_CODES or code >= 500 else PermanentLLMError
             raise cls(f"{code}: {str(e)[:200]}") from e
-        except (TimeoutError, httpx.TransportError) as e:
+        except _NET_ERRORS as e:
             raise TransientLLMError(f"{type(e).__name__}: {e}") from e
         u = r.usage_metadata
         return r.text or "", int(getattr(u, "prompt_token_count", 0) or 0), int(

@@ -183,3 +183,24 @@ async def test_no_fallback_configured_keeps_three_attempts():
     with pytest.raises(LLMFailure):
         await c.complete("p", purpose="x")
     assert len(b.calls) == 3
+
+
+async def test_sdk_httpx2_timeout_is_transient_and_triggers_fallback():
+    """Regression: google-genai raises httpx2.ReadTimeout, which used to escape as a crash."""
+    import httpx2
+
+    from services.llm_client import GeminiBackend
+
+    class Boom:
+        class aio:
+            class models:
+                @staticmethod
+                async def generate_content(**kw):
+                    raise httpx2.ReadTimeout("slow")
+
+    g = GeminiBackend.__new__(GeminiBackend)
+    g._client, g._types = Boom, __import__("google.genai.types", fromlist=["x"])
+    with pytest.raises(TransientLLMError):
+        await g.generate("m", "p", None, None, None)
+    c, _ = fb_client([TransientLLMError("ReadTimeout")] * 3 + [("ok", 1, 1)])
+    assert (await c.complete("p", purpose="x")).model == "main-fb"

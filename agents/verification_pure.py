@@ -128,13 +128,33 @@ _FAMILIES = {"price": "price", "pricing": "price", "cost": "price", "costs": "pr
              "pricing_change": "price_change"}
 
 
+_WHEN = {"date", "dates", "deadline", "effective", "application", "apply", "applies", "compliance", "enforcement",
+         "start", "starts", "applicable", "comply"}
+_GENERIC = {"the", "a", "an", "of", "in", "for", "and", "to", "under", "by", "eu", "act", "ai", "system", "systems",
+            "plan", "plans", "product", "products"}
+
+
 def predicate_family(p: str) -> str:
+    """'compliance deadline', 'application date' and 'effective date' are all the same kind of fact."""
     k = re.sub(r"[^a-z0-9]+", "_", p.lower()).strip("_")
-    return _FAMILIES.get(k, k)
+    if k in _FAMILIES:
+        return _FAMILIES[k]
+    return "date" if set(k.split("_")) & _WHEN else k
 
 
 def norm_subject(s: str) -> str:
     return re.sub(r"[^a-z0-9 ]+", "", s.lower()).strip()
+
+
+def subjects_match(a: str, b: str) -> bool:
+    """Equal, or one subject's content words are contained in the other's ("Annex III systems" in
+    "EU AI Act Annex III high-risk systems"). shortcut: word overlap, no entity resolution; upgrade if two
+    different things ever share all their content words."""
+    ta = {w for w in re.findall(r"[a-z0-9]+", a.lower()) if w not in _GENERIC}
+    tb = {w for w in re.findall(r"[a-z0-9]+", b.lower()) if w not in _GENERIC}
+    if not ta or not tb:
+        return norm_subject(a) == norm_subject(b)
+    return ta <= tb or tb <= ta
 
 
 _QNUM = re.compile(r"\$?\d[\d,]*(?:\.\d+)?\s?[kmb]?(?![a-z0-9])", re.IGNORECASE)
@@ -195,7 +215,7 @@ def split_by_value(group: list[Ext]) -> list[list[Ext]]:
 
 def truly_disagree(a: Ext, b: Ext) -> bool:
     """Same subject, predicate family, compatible period and qualifiers, but different values."""
-    return (norm_subject(a.subject) == norm_subject(b.subject)
+    return (subjects_match(a.subject, b.subject)
             and predicate_family(a.predicate) == predicate_family(b.predicate)
             and periods_compatible(a.period, b.period) and quals_compatible(a, b)
             and compare_values(a.valstr, b.valstr) == "disagree")
@@ -213,7 +233,7 @@ def cluster_extractions(exts: list[Ext], min_cosine: float = 0.80) -> list[list[
     for e in exts:
         for c in clusters:
             h = c[0]
-            if (norm_subject(h.subject) == norm_subject(e.subject)
+            if (subjects_match(h.subject, e.subject)
                     and predicate_family(h.predicate) == predicate_family(e.predicate)
                     and all(periods_compatible(m.period, e.period) for m in c)
                     and float(np.dot(h.vec, e.vec)) >= min_cosine):
