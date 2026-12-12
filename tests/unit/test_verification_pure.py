@@ -14,6 +14,7 @@ from agents.verification_pure import (
     periods_compatible,
     pick_canonical,
     split_by_value,
+    truly_disagree,
 )
 
 
@@ -217,3 +218,21 @@ def test_is_outvoted_needs_a_clear_majority_and_a_single_dissenter():
 
     assert is_outvoted(4, 1) and is_outvoted(3, 1)
     assert not is_outvoted(2, 1) and not is_outvoted(4, 2) and not is_outvoted(4, 0) and not is_outvoted(1, 1)
+
+
+def _ext(text_, value, unit="USD/seat/month", subject="Notion Plus plan"):
+    return Ext(text=text_, subject=subject, predicate="price", value=value, unit=unit, period=None, chunk_ref="S1-C1")
+
+
+def test_compound_and_cadence_silent_prices_do_not_conflict():
+    """Regression (live run, Notion): '$12 monthly or $10 annual' and a silent '$10/seat/month' made false conflicts."""
+    monthly = _ext("Notion Plus costs $12 billed monthly.", "12")
+    annual = _ext("Plus costs $10 per member per month (billed annually).", "10")
+    silent = _ext("Plus is $10/seat/month for small teams.", "10")
+    both = _ext("Notion Plus costs $12 per member month to month or $10 per member per month on annual billing.", "12")
+    both2 = _ext("Business costs $24 monthly or $20 per member per month billed yearly.", "24")
+    assert not any(truly_disagree(monthly, o) for o in (annual, silent, both))
+    assert not truly_disagree(both2, annual) and not truly_disagree(both, annual)
+    assert both.compound and both2.compound and not monthly.compound
+    same_cadence = _ext("Plus costs $11 billed annually.", "11")
+    assert truly_disagree(annual, same_cadence)  # a genuine difference at the same cadence is still a conflict

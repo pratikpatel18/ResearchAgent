@@ -158,6 +158,8 @@ def subjects_match(a: str, b: str) -> bool:
 
 
 _QNUM = re.compile(r"\$?\d[\d,]*(?:\.\d+)?\s?[kmb]?(?![a-z0-9])", re.IGNORECASE)
+_MONTH_TO_MONTH = re.compile(r"month[\s-]to[\s-]month", re.IGNORECASE)
+_MONEY = re.compile(r"[$€£₹]\s?\d[\d,]*(?:\.\d+)?")
 _CADENCE = re.compile(r"\b(yearly|annual|annually|monthly|quarterly)\b")
 
 
@@ -187,8 +189,18 @@ class Ext:
             n = normalise_value(raw)
             if n and n.amount not in own and not 1900 <= n.amount <= 2100:
                 nums.add(n.amount)
-        cad = {"year" if w[0] in "ay" else w.removesuffix("ly") for w in _CADENCE.findall(self.text.lower())}
-        return frozenset(nums | cad)
+        return frozenset(nums | self.cad)
+
+    @property
+    def cad(self) -> frozenset[str]:
+        return frozenset("year" if w[0] in "ay" else w.removesuffix("ly") for w in _CADENCE.findall(self.text.lower()))
+
+    @property
+    def compound(self) -> bool:
+        """One text carrying two prices or two billing cadences ("$12 monthly or $10 yearly"): which qualifier
+        belongs to which price is unknowable, so it never disagrees with anything."""
+        return (len(self.cad) > 1 or bool(_MONTH_TO_MONTH.search(self.text))
+                or len({a for r in _MONEY.findall(self.text) if (n := normalise_value(r)) and (a := n.amount)}) > 1)
 
     @property
     def valstr(self) -> str | None:
@@ -196,7 +208,14 @@ class Ext:
 
 
 def quals_compatible(a: Ext, b: Ext) -> bool:
-    """A missing qualifier is unknown, not different: {} fits {year}; {5M, year} does not fit {5M, month}."""
+    """A missing qualifier is unknown, not different: {} fits {5M}; {5M, year} does not fit {5M, month}.
+    Prices are stricter: a cadence-silent price next to a "billed monthly" one is ambiguous (list prices are
+    usually the annual rate), so cadences must match exactly. Compound texts are never compatible.
+    shortcut: this can hide a real conflict between a silent and a cadence-explicit price; revisit with live data."""
+    if a.compound or b.compound:
+        return False
+    if predicate_family(a.predicate) == "price" and a.cad != b.cad:
+        return False
     return a.qual <= b.qual or b.qual <= a.qual
 
 

@@ -11,6 +11,7 @@ From the passages below, list every atomic factual claim relevant to this questi
 ## Rules
 1. One fact per claim. "Raised prices 15% and added a tier" becomes two claims.
 2. Copy numbers exactly. Put the number in `value` and its unit in `unit` (USD/month, USD/year, percent, percentage_points, users, ...).
+3a. One value per claim. If the passage gives two prices for one plan (monthly and annual billing), output two claims, each naming its own billing basis in `text` ("billed monthly" / "billed annually") and never both prices in one text.
 3. Put the date or period the fact refers to in `time_period` (2026, 2026-02, 2025-Q3); null if the passage does not say.
 4. `chunk_ref` must be the id of the passage the claim came from. Never invent an id.
 5. Rumours, opinions, forecasts and marketing adjectives are not facts. A rumour may only be extracted as stated ("X is rumoured to..."), never as fact.

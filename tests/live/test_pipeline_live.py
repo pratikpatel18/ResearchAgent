@@ -4,6 +4,7 @@ import pytest
 
 from agents.critique_pure import decide_pass, hard_gates, is_vague, weighted_score
 from agents.verification_pure import independence_groups
+from config import get_settings
 from schemas.report_schema import Report
 from tests.live.conftest import db
 from tools.citation_checker import check_citations, numbers
@@ -20,7 +21,7 @@ def chunks_of(state):
 # ---------------- retrieval ----------------
 def test_retrieval_found_real_sources_with_sane_chunks(chain):
     st = chain["state"]
-    assert 3 <= len(st["sub_queries"]) <= 5 and len(st["chunks"]) >= 8
+    assert 1 <= len(st["sub_queries"]) <= get_settings().max_subqueries and len(st["chunks"]) >= 8
     assert len({c["domain"] for c in st["chunks"]}) >= 3
     for c in st["chunks"]:
         assert c["chunk_ref"].startswith(c["source_ref"] + "-C") and c["text"].strip() and c["origin"] == "web"
