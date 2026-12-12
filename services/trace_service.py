@@ -200,3 +200,46 @@ async def insert_critique(s: AsyncSession, run_id: uuid.UUID, revision_id: uuid.
          "s": sc["source_coverage"], "cc": sc["confidence_calibration"], "cl": sc["clarity"], "o": c["overall_score"],
          "t": c["pass_threshold"], "hg": json.dumps(c["hard_gate_failures"]), "p": c["passed"],
          "fb": json.dumps(c["feedback"]), "ck": json.dumps(c["citation_check"], default=str)})
+
+
+# ---- finalize (Phase 8) ----
+async def max_step(s: AsyncSession, run_id: uuid.UUID) -> int:
+    r = await s.execute(text("SELECT COALESCE(MAX(step_index), 0) FROM agent_traces WHERE run_id = :r"), {"r": run_id})
+    return int(r.scalar_one())
+
+
+async def close_dangling_traces(s: AsyncSession, run_id: uuid.UUID, reason: str) -> int:
+    """A node cancelled mid-flight (timeout) never closed its trace; mark it failed so the trace is not left 'running'."""
+    r = await s.execute(
+        text("UPDATE agent_traces SET status = 'failed', error = :e, ended_at = now(), "
+             "duration_ms = (extract(epoch FROM (now() - started_at)) * 1000)::int "
+             "WHERE run_id = :r AND status = 'running' AND agent <> 'finalize'"), {"r": run_id, "e": reason})
+    await s.commit()
+    return int(r.rowcount or 0)  # type: ignore[attr-defined]
+
+
+async def insert_report(s: AsyncSession, run_id: uuid.UUID, revision_id: uuid.UUID, report: dict, markdown: str,
+                        score: float, outcome: str) -> uuid.UUID:
+    r = await s.execute(
+        text("INSERT INTO reports (run_id, revision_id, title, content, markdown, overall_score, outcome) VALUES "
+             "(:r, :v, :t, CAST(:c AS jsonb), :m, :s, CAST(:o AS run_outcome)) RETURNING id"),
+        {"r": run_id, "v": revision_id, "t": report["title"], "c": json.dumps(report, default=str), "m": markdown,
+         "s": score, "o": outcome})
+    await s.commit()
+    return r.scalar_one()
+
+
+async def finish_run(s: AsyncSession, run_id: uuid.UUID, status: str, outcome: str, *, error_code: str | None,
+                     error_message: str | None, final_score: float | None, passed: bool | None, iterations: int,
+                     warnings: list, tokens_in: int, tokens_out: int, cost_usd: float) -> None:
+    await s.execute(
+        text("UPDATE research_runs SET status = CAST(:st AS run_status), outcome = CAST(:oc AS run_outcome), "
+             "error_code = :ec, error_message = :em, final_score = :fs, passed_critique = :p, iterations_used = :it, "
+             "warnings = CAST(:w AS jsonb), total_input_tokens = :ti, total_output_tokens = :to_, total_cost_usd = :c, "
+             "completed_at = now(), "
+             "duration_ms = CASE WHEN started_at IS NULL THEN NULL "
+             "ELSE (extract(epoch FROM (now() - started_at)) * 1000)::int END WHERE id = :id"),
+        {"id": run_id, "st": status, "oc": outcome, "ec": error_code, "em": error_message, "fs": final_score,
+         "p": passed, "it": iterations, "w": json.dumps(warnings, default=str), "ti": tokens_in, "to_": tokens_out,
+         "c": cost_usd})
+    await s.commit()

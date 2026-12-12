@@ -73,6 +73,7 @@ class BaseAgent:
     name: str = ""
     owned_keys: frozenset[str] = frozenset()
     prompt_version: str | None = None
+    check_cancel: bool = True  # Finalize must still run (and record the end) after a cancel
 
     def __init__(self, deps: Deps):
         self.deps = deps
@@ -90,7 +91,7 @@ class BaseAgent:
         iteration = int(state.get("iteration", 0))
         step = int(state.get("step_counter", 0)) + 1
         async with d.sessionmaker() as s:
-            if await ts.is_cancel_requested(s, run_id):
+            if self.check_cancel and await ts.is_cancel_requested(s, run_id):
                 raise StopRun(f"run {run_id} cancelled")
             trace_id = await ts.open_trace(s, run_id, step, self.name, iteration, self.prompt_version,
                                            {"query": state.get("query"), "iteration": iteration})

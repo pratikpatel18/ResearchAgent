@@ -187,20 +187,21 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [x] ruff + mypy clean on `agents/`, `tools/`, `schemas/`, `services/`
 - **Gate:** all agent tests green · agent coverage ≥ 85 % · the manual chain produces a cited report with ≥ 1 verified claim and every citation resolves
 
-## Phase 8: LangGraph workflow and loop (3 days)
-- [ ] `graph/state.py` (`ResearchState`, append reducers for `drafts`, `critiques`, `warnings`) and `graph/workflow.py` (5 nodes, one conditional edge)
-- [ ] `route_after_critique` with cap, no-progress guard (`MIN_SCORE_GAIN`), budget and cancel exits
-- [ ] `finalize` node: best-revision selection (gates first, then score), `outcome`, final report, citation map
-- **Tests to pass** (`tests/integration/test_graph.py`)
-  - [ ] Graph compiles; node order is correct
-  - [ ] **Fail-then-pass:** scripted critique fails then passes → 2 revisions, `outcome=passed`, both drafts and critiques stored
-  - [ ] **Forced cap:** always-failing critique stops at 3 → `best_effort`, best revision chosen
-  - [ ] No-progress guard stops when a revision gains less than `MIN_SCORE_GAIN`
-  - [ ] Budget exceeded → `BUDGET_EXCEEDED` warning with best-so-far returned; before any draft → `failed/BUDGET_EXCEEDED`
-  - [ ] Cancel flag → `cancelled`, partial trace kept
-  - [ ] Timeout → finalise or `failed/TIMEOUT`
-  - [ ] Best-revision rule prefers a gate-passing lower-score draft over a gate-failing higher-score one
-- **Gate:** all graph tests green with `FakeLLM`
+## Phase 8: LangGraph workflow and loop (3 days) ✅ (on flash-lite)
+- [x] `graph/state.py` (`ResearchState`, append reducers for `drafts`, `critiques`, `warnings`) and `graph/workflow.py` (5 nodes, one conditional edge; nodes skip once a stop flag is set)
+- [x] `route_after_critique` with cap, no-progress guard (`MIN_SCORE_GAIN`), budget and cancel exits (`graph/routing.py`)
+- [x] `finalize` node (`agents/finalize_agent.py`, `finalize_pure.py::pick_best`): best-revision selection (gates first, then score), `outcome`, `reports` row, run totals; also closes traces a timeout left `running`
+- **Tests** (no fakes, D-022): `tests/unit/test_graph_pure.py` (compile and node order, routing table, best-revision rule) and `tests/live/test_graph_live.py` (real runs)
+  - [x] Graph compiles; node order is correct
+  - [x] **Loop to cap:** pass threshold 1.0 and `max_revisions=2` on a real run → `best_effort`, every revision and critique stored, revision 2 answers every feedback item of critique 1, final report = best revision
+  - [x] No-progress guard and gate-clean-over-higher-score rule (pure tests on hand-built scores)
+  - [x] Budget exceeded before any draft → `failed/BUDGET_EXCEEDED` (real run, tiny cost cap with prices set)
+  - [x] Cancel flag → `cancelled`, no report, no LLM call, partial trace kept
+  - [x] Timeout before any draft → `failed/TIMEOUT`, no trace left `running`
+  - [x] Default-settings real run: passed on revision 1 (0.922, 10 LLM calls)
+- **Gate:** met on flash-lite. 219 tests (offline + live) green; coverage agents + graph 93%, every file >= 85%.
+- [ ] **Not checked live (parked):** budget or timeout hit *after* a draft exists (should end `completed/best_effort` with a warning); the no-progress guard on a real run; `pass` after a real failed first revision at the default threshold; cancel *during* a run (only cancel-before-start is tested); rerun everything on the main model.
+- [ ] **Known limits:** a timeout cancels the running node mid-call, so that node's LLM call may still be billed; `search_calls` is not written to the run row.
 
 ## Phase 9: Run service, CLI, first live end-to-end (2 days)
 - [ ] `services/run_service.py`: create, execute (async task), cancel, finish, orphan recovery at startup
