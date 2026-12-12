@@ -146,3 +146,40 @@ async def test_db_recorder_writes_ledger_row_and_run_total_matches(session):
     assert [(r.purpose, r.model, r.success) for r in rows] == [("decompose", "fast-m", True), ("synthesize", "main-m", True)]
     assert float(rows[0].temperature) == 0.0
     assert sum(float(r.cost_usd) for r in rows) == pytest.approx(c.spent_usd)
+
+
+def fb_client(items, **settings):
+    b = ScriptBackend(items)
+    s = mk_settings(llm_model_fallback="main-fb", llm_model_fast_fallback="fast-fb", **settings)
+    return LLMClient(s, backend=b, retry_wait=wait_none()), b
+
+
+async def test_overloaded_main_model_falls_back_and_records_the_answering_model():
+    c, b = fb_client([TransientLLMError("503")] * 3 + [("ok", 10, 5)])
+    r = await c.complete("p", purpose="judge_evidence")
+    assert r.text == "ok" and r.model == "main-fb"
+    assert [x["model"] for x in b.calls] == ["main-m"] * 3 + ["main-fb"]
+
+
+async def test_fast_tier_uses_the_fast_fallback():
+    c, b = fb_client([TransientLLMError("503")] * 3 + [("ok", 1, 1)])
+    await c.complete("p", purpose="extract_claims", tier="fast")
+    assert b.calls[-1]["model"] == "fast-fb"
+
+
+async def test_fallback_also_failing_raises_llm_failure_and_permanent_errors_skip_fallback():
+    c, b = fb_client([TransientLLMError("503")] * 6)
+    with pytest.raises(LLMFailure):
+        await c.complete("p", purpose="x")
+    assert len(b.calls) == 6
+    c2, b2 = fb_client([PermanentLLMError("400"), ("never", 1, 1)])
+    with pytest.raises(LLMFailure):
+        await c2.complete("p", purpose="x")
+    assert len(b2.calls) == 1  # a bad request would fail on the fallback too
+
+
+async def test_no_fallback_configured_keeps_three_attempts():
+    c, b = client([TransientLLMError("503")] * 3)
+    with pytest.raises(LLMFailure):
+        await c.complete("p", purpose="x")
+    assert len(b.calls) == 3

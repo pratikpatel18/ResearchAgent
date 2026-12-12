@@ -4,6 +4,7 @@ complete()/complete_json() add: transient-only retries, one schema-repair call, 
 a per-run budget checked BEFORE every call, and an injected ledger recorder.
 """
 import json
+import logging
 import re
 import time
 import uuid
@@ -63,6 +64,7 @@ class Backend(Protocol):
     ) -> tuple[str, int, int]: ...
 
 
+log = logging.getLogger(__name__)
 _TRANSIENT_CODES = {408, 429, 500, 502, 503, 504, 529}
 
 
@@ -121,13 +123,26 @@ class LLMClient:
         self.calls = 0
         self.tokens_in = 0
         self.tokens_out = 0
-        self._wait = retry_wait or wait_exponential_jitter(initial=1, max=8)
+        self._wait = retry_wait or wait_exponential_jitter(initial=2, max=20)
 
     def _model_and_prices(self, tier: Tier) -> tuple[str, float, float]:
         s = self.s
         if tier == "fast":
             return s.llm_model_fast, s.price_fast_in_per_mtok, s.price_fast_out_per_mtok
         return s.llm_model, s.price_in_per_mtok, s.price_out_per_mtok
+
+    def _fallback(self, tier: Tier) -> str:
+        return self.s.llm_model_fast_fallback if tier == "fast" else self.s.llm_model_fallback
+
+    async def _generate_with_retry(self, model: str, prompt: str, system: str | None, temp: float | None,
+                                   json_schema: dict[str, Any] | None) -> tuple[str, int, int]:
+        async for attempt in AsyncRetrying(
+            stop=stop_after_attempt(3), wait=self._wait,
+            retry=retry_if_exception_type(TransientLLMError), reraise=True,
+        ):
+            with attempt:
+                return await self.backend.generate(model, prompt, system, temp, json_schema)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def _call(
         self, prompt: str, *, purpose: str, tier: Tier, system: str | None, temperature: float | None,
@@ -142,13 +157,16 @@ class LLMClient:
             "purpose": purpose, "model": model, "temperature": sent_temp, "prompt_tokens": 0,
             "completion_tokens": 0, "cost_usd": 0.0, "success": True, "error": None,
         }
+        fb = self._fallback(tier)
         try:
-            async for attempt in AsyncRetrying(
-                stop=stop_after_attempt(3), wait=self._wait,
-                retry=retry_if_exception_type(TransientLLMError), reraise=True,
-            ):
-                with attempt:
-                    out, tin, tout = await self.backend.generate(model, prompt, system, sent_temp, json_schema)
+            try:
+                out, tin, tout = await self._generate_with_retry(model, prompt, system, sent_temp, json_schema)
+            except TransientLLMError as e:
+                if not fb or fb == model:
+                    raise
+                log.warning("model %s still unavailable (%s); falling back to %s", model, e, fb)
+                model = row["model"] = fb  # the ledger records the model that actually answered
+                out, tin, tout = await self._generate_with_retry(model, prompt, system, sent_temp, json_schema)
         except LLMError as e:
             row.update(success=False, error=str(e)[:500], latency_ms=int((time.monotonic() - t0) * 1000))
             await self._record(row)

@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr
     llm_model: str = "gemini-4-hydrogen"
     llm_model_fast: str = "gemini-3.5-flash-lite"
+    llm_model_fallback: str = ""  # used when the main model stays overloaded (503/429); empty = no fallback
+    llm_model_fast_fallback: str = ""
     llm_send_temperature: bool = True
     price_in_per_mtok: float = 0
     price_out_per_mtok: float = 0
