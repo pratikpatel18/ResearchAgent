@@ -41,3 +41,107 @@ async def update_run_status(
         {"id": run_id, "st": status, "oc": outcome, "ec": error_code, "em": error_message},
     )
     await s.commit()
+
+
+# ---- agent steps, events, evidence (added in Phase 3) ----
+async def is_cancel_requested(s: AsyncSession, run_id: uuid.UUID) -> bool:
+    r = await s.execute(text("SELECT cancel_requested FROM research_runs WHERE id = :id"), {"id": run_id})
+    return bool(r.scalar_one_or_none())
+
+
+async def open_trace(
+    s: AsyncSession, run_id: uuid.UUID, step_index: int, agent: str, iteration: int,
+    prompt_version: str | None, input_summary: dict,
+) -> int:
+    r = await s.execute(
+        text(
+            "INSERT INTO agent_traces (run_id, step_index, agent, iteration, prompt_version, input_summary) "
+            "VALUES (:r, :si, CAST(:a AS agent_name), :it, :pv, CAST(:inp AS jsonb)) RETURNING id"
+        ),
+        {"r": run_id, "si": step_index, "a": agent, "it": iteration, "pv": prompt_version,
+         "inp": json.dumps(input_summary, default=str)},
+    )
+    await s.commit()
+    return r.scalar_one()
+
+
+async def close_trace(
+    s: AsyncSession, trace_id: int, status: str, output_summary: dict, tool_calls: list,
+    tokens_in: int, tokens_out: int, cost_usd: float, error: str | None = None,
+) -> int:
+    """Returns duration_ms."""
+    r = await s.execute(
+        text(
+            "UPDATE agent_traces SET status = CAST(:st AS step_status), output_summary = CAST(:o AS jsonb), "
+            "tool_calls = CAST(:tc AS jsonb), tokens_in = :ti, tokens_out = :to_, cost_usd = :c, error = :e, "
+            "ended_at = now(), duration_ms = (extract(epoch FROM (now() - started_at)) * 1000)::int "
+            "WHERE id = :id RETURNING duration_ms"
+        ),
+        {"id": trace_id, "st": status, "o": json.dumps(output_summary, default=str),
+         "tc": json.dumps(tool_calls, default=str), "ti": tokens_in, "to_": tokens_out, "c": cost_usd, "e": error},
+    )
+    await s.commit()
+    return int(r.scalar_one())
+
+
+async def insert_event(s: AsyncSession, run_id: uuid.UUID, event: str, data: dict) -> int:
+    """Persist an event with the next per-run seq (advisory lock: parallel sub-queries emit concurrently)."""
+    await s.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": str(run_id)})
+    r = await s.execute(
+        text(
+            "INSERT INTO run_events (run_id, seq, event, data) SELECT :r, COALESCE(MAX(seq), 0) + 1, :e, "
+            "CAST(:d AS jsonb) FROM run_events WHERE run_id = :r RETURNING seq"
+        ),
+        {"r": run_id, "e": event, "d": json.dumps(data, default=str)},
+    )
+    await s.commit()
+    return int(r.scalar_one())
+
+
+async def set_sub_queries(s: AsyncSession, run_id: uuid.UUID, sub_queries: list[str]) -> None:
+    await s.execute(text("UPDATE research_runs SET sub_queries = CAST(:q AS jsonb) WHERE id = :id"),
+                    {"id": run_id, "q": json.dumps(sub_queries)})
+    await s.commit()
+
+
+async def fetch_internal_chunks(s: AsyncSession, faiss_ids: list[int]) -> list[dict]:
+    """Persistent internal chunks (run_id IS NULL) for FAISS hits, from active documents only."""
+    if not faiss_ids:
+        return []
+    rows = (await s.execute(
+        text(
+            "SELECT c.id AS chunk_id, c.faiss_id, c.chunk_index, c.text, c.token_count, c.char_start, c.char_end, "
+            "d.id AS document_id, d.title, d.content_hash AS doc_hash, d.ingested_at "
+            "FROM source_chunks c JOIN documents d ON d.id = c.document_id "
+            "WHERE c.run_id IS NULL AND c.faiss_id = ANY(:ids) AND d.is_active AND d.deleted_at IS NULL"
+        ),
+        {"ids": faiss_ids},
+    )).mappings().all()
+    return [dict(r) for r in rows]
+
+
+async def insert_source(s: AsyncSession, run_id: uuid.UUID, f: dict) -> uuid.UUID:
+    r = await s.execute(
+        text(
+            "INSERT INTO sources (run_id, source_ref, origin, document_id, url, title, domain, publisher_group, "
+            "published_at, content_hash, duplicate_of, reliability_score, sub_query_index) VALUES "
+            "(:run_id, :source_ref, CAST(:origin AS source_origin), :document_id, :url, :title, :domain, "
+            ":publisher_group, :published_at, :content_hash, :duplicate_of, :reliability_score, :sub_query_index) "
+            "RETURNING id"
+        ),
+        {"run_id": run_id, **f},
+    )
+    return r.scalar_one()
+
+
+async def insert_chunk(s: AsyncSession, run_id: uuid.UUID, f: dict) -> uuid.UUID:
+    r = await s.execute(
+        text(
+            "INSERT INTO source_chunks (run_id, source_id, chunk_ref, origin_chunk_id, chunk_index, text, "
+            "token_count, char_start, char_end, embedding_model, retrieval_score, sub_query_index) VALUES "
+            "(:run_id, :source_id, :chunk_ref, :origin_chunk_id, :chunk_index, :text, :token_count, :char_start, "
+            ":char_end, :embedding_model, :retrieval_score, :sub_query_index) RETURNING id"
+        ),
+        {"run_id": run_id, **f},
+    )
+    return r.scalar_one()

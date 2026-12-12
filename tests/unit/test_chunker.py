@@ -56,6 +56,7 @@ def test_real_minilm_tokenizer_never_exceeds_256_wordpieces():
         count = token_counter("sentence_transformers", "sentence-transformers/all-MiniLM-L6-v2")
     except Exception as e:  # noqa: BLE001 - offline / hub unavailable
         pytest.skip(f"tokenizer unavailable: {e}")
+    assert count("pricing " * 1000) > 900  # regression: counts must not be capped by tokenizer truncation
     text = " ".join(f"Supercalifragilistic{i}ness pricing restructuring announcement, effective immediately." for i in range(400))
     chunks = chunk_text(text, count, size=250, overlap=40)
-    assert chunks and max(count(c.text) for c in chunks) <= 256
+    assert len(chunks) > 5 and 150 <= max(count(c.text) for c in chunks) <= 256  # packed, not one sentence each

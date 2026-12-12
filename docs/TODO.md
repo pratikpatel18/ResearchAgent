@@ -20,7 +20,7 @@
 | 1 | Core foundations: config, logging, schemas, DB | 3 d | ✅ |
 | 2 | LLM client and tools | 4 d | ✅ |
 | 2.5 | **Spec sync** (apply docs v1.1 to code already written) | ½ d | ✅ |
-| 3 | BaseAgent + **Retrieval Agent** | 3 d | ☐ |
+| 3 | BaseAgent + **Retrieval Agent** | 3 d | ✅ |
 | 4 | **Verification Agent** | 5 d | ☐ |
 | 5 | **Synthesis Agent** | 3 d | ☐ |
 | 6 | **Critique Agent** | 3 d | ☐ |
@@ -92,19 +92,19 @@ Apply the v1.1 doc changes ([CHANGELOG.md](CHANGELOG.md)) to what Phases 1–2 a
 - **Gate:** `pytest -q` green; schema applies cleanly on an empty database; golden fixtures validate against the schemas
 
 ## Phase 3: BaseAgent + Retrieval Agent (3 days)
-- [ ] `agents/base.py`: trace open/close, cancel check, event emission, cost guard, owned-keys rule
-- [ ] `prompts/retrieval.md` (v1.0, untrusted-data wrapper)
-- [ ] `agents/retrieval_agent.py`: decompose → parallel web + FAISS (semaphore 4) → normalise to `S#-C#` → dedupe → rank/trim → persist sources/chunks → warnings
-- [ ] Internal hits copied into the run as run-scoped chunks (`origin_chunk_id`); snippet-only fallback warning
+- [x] `agents/base.py`: trace open/close, cancel check, event emission, cost guard, owned-keys rule
+- [x] `prompts/retrieval.md` (v1.0, untrusted-data wrapper)
+- [x] `agents/retrieval_agent.py`: decompose → parallel web + FAISS (semaphore 4) → normalise to `S#-C#` → dedupe → rank/trim → persist sources/chunks → warnings
+- [x] Internal hits copied into the run as run-scoped chunks (`origin_chunk_id`); snippet-only fallback warning
 - **Tests to pass** (`tests/unit/test_base_agent.py`, `test_retrieval_agent.py`)
-  - [ ] BaseAgent: trace row ends `succeeded` or `failed` with duration; cancel flag raises `StopRun`; budget breach raises; agent returns only the keys it owns; events emitted in order
-  - [ ] Sub-queries ≤ `MAX_SUBQUERIES`; junk decomposition falls back to the original query
-  - [ ] Chunk IDs unique and stable; exact-duplicate content stored once; cosine > 0.95 marked `duplicate_of`
-  - [ ] Fewer than 2 domains → warning `low_source_diversity`
-  - [ ] Tavily failure → fallback provider; both fail → FAISS-only plus warning; zero chunks → `NO_SOURCES_FOUND`
-  - [ ] `use_web_search=false` and `use_internal_kb=false` are respected
-  - [ ] Persisted `sources`/`source_chunks` counts match the returned state
-  - [ ] Internal chunk copy has its own `S#-C#` and `origin_chunk_id`; deleting the document keeps the copy
+  - [x] BaseAgent: trace row ends `succeeded` or `failed` with duration; cancel flag raises `StopRun`; budget breach raises; agent returns only the keys it owns; events emitted in order
+  - [x] Sub-queries ≤ `MAX_SUBQUERIES`; junk decomposition falls back to the original query
+  - [x] Chunk IDs unique and stable; exact-duplicate content stored once; cosine > 0.95 marked `duplicate_of`
+  - [x] Fewer than 2 domains → warning `low_source_diversity`
+  - [x] Tavily failure → fallback provider; both fail → FAISS-only plus warning; zero chunks → `NO_SOURCES_FOUND`
+  - [x] `use_web_search=false` and `use_internal_kb=false` are respected
+  - [x] Persisted `sources`/`source_chunks` counts match the returned state
+  - [x] Internal chunk copy has its own `S#-C#` and `origin_chunk_id`; deleting the document keeps the copy
 - **Gate:** all tests green; one **live** query prints sensible sub-queries and chunks (cost < $0.05); you have read them
 
 ## Phase 4: Verification Agent (5 days, the most important)

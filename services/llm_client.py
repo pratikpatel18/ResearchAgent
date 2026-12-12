@@ -119,6 +119,8 @@ class LLMClient:
         self.budget_usd = budget_usd if budget_usd is not None else settings.run_max_cost_usd
         self.spent_usd = 0.0
         self.calls = 0
+        self.tokens_in = 0
+        self.tokens_out = 0
         self._wait = retry_wait or wait_exponential_jitter(initial=1, max=8)
 
     def _model_and_prices(self, tier: Tier) -> tuple[str, float, float]:
@@ -154,6 +156,8 @@ class LLMClient:
         cost = (tin * p_in + tout * p_out) / 1_000_000
         self.spent_usd += cost
         self.calls += 1
+        self.tokens_in += tin
+        self.tokens_out += tout
         row.update(prompt_tokens=tin, completion_tokens=tout, cost_usd=cost,
                    latency_ms=int((time.monotonic() - t0) * 1000))
         await self._record(row)

@@ -66,4 +66,6 @@ def token_counter(backend: str | None = None, model: str | None = None) -> Calla
     from tokenizers import Tokenizer
 
     tok = Tokenizer.from_pretrained(model)
+    tok.no_truncation()  # the hub config truncates at 128, which would cap every count at 128
+    tok.no_padding()
     return lambda t: len(tok.encode(t, add_special_tokens=False).ids)
