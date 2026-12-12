@@ -146,6 +146,18 @@ Apply the v1.1 doc changes ([CHANGELOG.md](CHANGELOG.md)) to what Phases 1–2 a
   - [x] Injection text from a source never appears in the output
 - **Gate:** all tests green; a live draft read end to end; every citation resolves to a real chunk
 
+## Parked: open items from Phases 0-5 (decide later)
+Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 on both the main and fallback models), so live checks could not run.
+- [ ] **Live recheck of the majority rule (D-021).** Run `python -m scripts.live_phase4 "What are the EU AI Act obligations and effective dates for high-risk AI systems?" regulatory_summary`. Expect the Annex III 2 December 2027 claim (4 sources, one stale dissenter) to be `verified`, with the dissent in its rationale. The unit tests pass; this has not been seen live.
+- [ ] **Set `PRICE_*` in `.env`** (input/output price per million tokens, main, fast and fallback models). Until then the cost guard never fires.
+- [ ] **Judge marks historical facts as contradicted** ("original date was August 2, 2026" came out `conflicting`). Maybe a prompt tweak.
+- [ ] **Compound claims get partial support** ("IPO on Sept 19 at $27 per share"). The extractor should split them into single facts.
+- [ ] **Near-duplicate claims** where predicates differ ("founded" vs "incorporated").
+- [ ] **Snapshot values flagged as conflicts** (market cap on different dates).
+- [ ] **Majority-rule thresholds (3 supporters, 1 dissenter) untuned**, based on two queries.
+- [ ] **Quota/overload handling:** a 429 daily-quota error is retried and falls back like a 503, but both models share one key quota, so a quota run-out still fails the run. Decide on a clearer error message or a second key.
+- [ ] Remaining unchecked risks from the Phase 0-5 audit (CI never run, MiniLM-only-in-live, untuned clustering threshold, end-to-end integration in Phases 7-8).
+
 ## Phase 6: Critique Agent (3 days)
 - [ ] `prompts/critique.md` (v1.0): rationale before scores, T=0
 - [ ] Deterministic pre-checks via `citation_checker` + `hard_gates()` (HG1–HG7), coverage ratio, regression check
