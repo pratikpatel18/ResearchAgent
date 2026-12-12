@@ -10,7 +10,8 @@ class Settings(BaseSettings):
 
     # LLM (provider-agnostic names; Gemini in this build, see DECISIONS D-015)
     llm_provider: str = "gemini"
-    gemini_api_key: SecretStr
+    gemini_api_key: SecretStr = SecretStr("")  # needed only when llm_provider=gemini
+    groq_api_key: SecretStr = SecretStr("")  # needed only when llm_provider=groq
     llm_model: str = "gemini-4-hydrogen"
     llm_model_fast: str = "gemini-3.5-flash-lite"
     llm_model_fallback: str = ""  # used when the main model stays overloaded (503/429); empty = no fallback

@@ -218,6 +218,12 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [ ] **Not checked (parked):** `/health` itself (Phase 10); `warning` and `revision_requested` SSE events from the API spec are not emitted yet; cost is `$0.0000` until `PRICE_*` is set in `.env`; two runs executing at once (only queue/cancel with one slot was tested); `recover_orphans` marks every queued/running run, so it must only run at startup of the only API process; a cancelled-mid-LLM-call is still billed; rerun on the main model.
 - [ ] **Writer quality (flash-lite):** the Notion run's bullets merge several claims into one run-on sentence with repeats ("$20 per user per month ... and 20 USD per user month when billed annually"). Revisit on the main model.
 
+## Groq provider (added after Phase 9)
+- [x] `GroqBackend` + `LLM_PROVIDER=groq` switch (Gemini unchanged); honours Groq's `retry-after`; `reasoning_effort=low` for `openai/gpt-oss-*` (default reasoning returned empty JSON, HTTP 400); one real CLI run on Groq: completed/passed 0.815, 17 calls, 355 s
+- [ ] **Groq free tier is 8,000 tokens/minute per model** (1,000 requests/day): a run takes ~6 min instead of ~40 s, and single calls near 8k tokens (judge, synthesis) can never fit. `.env` uses `JUDGE_CLUSTERS_PER_CALL=2`, `EXTRACT_CHUNKS_PER_CALL=5`. Dev tier would remove this. No client-side token throttle yet (429 + retry-after is relied on).
+- [ ] **Intermittent `JudgeOutput` schema failure on Groq** (one run in three); error now includes the start of the model output for diagnosis. JSON mode guarantees JSON, not the schema; consider strict `json_schema` on models that support it.
+- [ ] **Quality on gpt-oss/qwen not hand-checked:** Groq run's conflicting claims (e.g. "Coda free plan costs $0" conflicting; Notion Plus $12 month-to-month conflicting) need reading; `PRICE_*` unset; `live` suite not rerun on Groq.
+
 ## Phase 10: API core (3 days)
 - [ ] `api/main.py` (app factory, lifespan loads model + FAISS, CORS, error handlers, request-ID)
 - [ ] `api/deps.py`: API-key auth (hashed), rate limit, idempotency, DB session

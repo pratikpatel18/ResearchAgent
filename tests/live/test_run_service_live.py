@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from config import get_settings
 from services.run_service import RunService, TooManyRuns
-from tests.live.conftest import db
+from tests.live.conftest import db, have_keys
 
 pytestmark = pytest.mark.live
 Q = "Compare 2026 pricing of Notion, Coda and Airtable"
@@ -15,8 +15,8 @@ Q = "Compare 2026 pricing of Notion, Coda and Airtable"
 
 def need_keys():
     s = get_settings()
-    if not s.gemini_api_key.get_secret_value() or not s.tavily_api_key.get_secret_value():
-        pytest.skip("live tests need GEMINI_API_KEY and TAVILY_API_KEY in .env")
+    if not have_keys(s):
+        pytest.skip("live tests need the LLM provider key and TAVILY_API_KEY in .env")
     return s
 
 

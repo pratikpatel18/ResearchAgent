@@ -24,7 +24,7 @@ def test_missing_required_env_names_variable(monkeypatch):
     with pytest.raises(ValidationError) as e:
         Settings(_env_file=None)
     msg = str(e.value).lower()
-    assert "gemini_api_key" in msg and "tavily_api_key" in msg
+    assert "tavily_api_key" in msg and "postgres_password" in msg  # the LLM key is optional: it depends on LLM_PROVIDER
 
 
 def test_defaults_match_spec(monkeypatch):

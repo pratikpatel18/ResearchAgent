@@ -8,6 +8,13 @@ from sqlalchemy import text
 from config import get_settings
 from db.session import make_engine
 
+
+def have_keys(s) -> bool:
+    """The key of the configured LLM provider plus the search key."""
+    llm = s.groq_api_key if s.llm_provider == "groq" else s.gemini_api_key
+    return bool(llm.get_secret_value() and s.tavily_api_key.get_secret_value())
+
+
 QUERIES = [
     ("Compare 2026 pricing changes of Notion, Coda and Airtable", "competitor_brief"),
     ("What are the EU AI Act obligations and effective dates for high-risk AI systems?", "regulatory_summary"),
@@ -19,8 +26,8 @@ def chain(request):
     from scripts.chain_agents import run_chain
 
     s = get_settings()
-    if not s.gemini_api_key.get_secret_value() or not s.tavily_api_key.get_secret_value():
-        pytest.skip("live tests need GEMINI_API_KEY and TAVILY_API_KEY in .env")
+    if not have_keys(s):
+        pytest.skip("live tests need the LLM provider key and TAVILY_API_KEY in .env")
     query, rtype = request.param
     state, llm, rid = asyncio.run(run_chain(query, rtype))
     return {"state": state, "llm": llm, "rid": rid, "report_type": rtype}

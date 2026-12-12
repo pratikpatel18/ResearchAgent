@@ -1,8 +1,9 @@
-"""Provider abstraction for LLM calls (Gemini backend). Only this module talks to the SDK.
+"""Provider abstraction for LLM calls (Gemini or Groq backend, chosen by LLM_PROVIDER). Only this module talks to a provider.
 
 complete()/complete_json() add: transient-only retries, one schema-repair call, cost accounting,
 a per-run budget checked BEFORE every call, and an injected ledger recorder.
 """
+import contextlib
 import json
 import logging
 import re
@@ -30,6 +31,8 @@ class LLMError(Exception):
 
 class TransientLLMError(LLMError):
     """429 / 5xx / 529 / timeout / connection. Retried."""
+
+    retry_after: float | None = None  # seconds the provider asked us to wait (Groq sends it on a rate limit)
 
 
 class PermanentLLMError(LLMError):
@@ -104,6 +107,60 @@ class GeminiBackend:
         )
 
 
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+
+def groq_payload(model: str, prompt: str, system: str | None, temperature: float | None,
+                 json_schema: dict[str, Any] | None) -> dict[str, Any]:
+    """OpenAI-style chat request. JSON mode guarantees valid JSON, not the schema, so the schema goes into the system
+    message and a mismatch falls to the client's one repair call.
+    shortcut: json_object mode instead of strict json_schema (only some Groq models support it); upgrade per model."""
+    sys_parts = [system] if system else []
+    if json_schema:
+        sys_parts.append("Respond with ONE JSON object that matches this JSON schema exactly. Output JSON only, no "
+                         "prose, no code fences.\nSchema: " + json.dumps(json_schema, separators=(",", ":")))
+    msgs = ([{"role": "system", "content": "\n\n".join(sys_parts)}] if sys_parts else []) + [
+        {"role": "user", "content": prompt}]
+    body: dict[str, Any] = {"model": model, "messages": msgs}
+    if temperature is not None:
+        body["temperature"] = temperature
+    if json_schema:
+        body["response_format"] = {"type": "json_object"}
+    if model.startswith("openai/gpt-oss"):  # reasoning is on by default and can eat the whole answer (empty JSON, HTTP 400)
+        body["reasoning_effort"] = "low"
+    return body
+
+
+class GroqBackend:
+    def __init__(self, api_key: str, timeout_s: float = 120):
+        self._http = httpx.AsyncClient(timeout=timeout_s, headers={"Authorization": f"Bearer {api_key}"})
+
+    async def generate(self, model, prompt, system, temperature, json_schema):  # type: ignore[no-untyped-def]
+        try:
+            r = await self._http.post(GROQ_URL, json=groq_payload(model, prompt, system, temperature, json_schema))
+        except _NET_ERRORS as e:
+            raise TransientLLMError(f"{type(e).__name__}: {e}") from e
+        if r.status_code != 200:
+            transient = r.status_code in _TRANSIENT_CODES or r.status_code >= 500
+            err: LLMError = (TransientLLMError if transient else PermanentLLMError)(f"{r.status_code}: {r.text[:1500]}")
+            if transient and (ra := r.headers.get("retry-after")):
+                with contextlib.suppress(ValueError):
+                    err.retry_after = float(ra)  # type: ignore[attr-defined]
+            raise err
+        d = r.json()
+        u = d.get("usage") or {}
+        return (d["choices"][0]["message"].get("content") or "", int(u.get("prompt_tokens", 0)),
+                int(u.get("completion_tokens", 0)))
+
+
+def make_backend(s: Settings) -> Backend:
+    if s.llm_provider == "groq":
+        if not s.groq_api_key.get_secret_value():
+            raise LLMFailure("LLM_PROVIDER=groq but GROQ_API_KEY is empty")
+        return GroqBackend(s.groq_api_key.get_secret_value())
+    return GeminiBackend(s.gemini_api_key.get_secret_value())
+
+
 REPAIR_PROMPT = (
     "Your previous output did not match the required JSON schema.\nError: {error}\n\n"
     "Previous output:\n{output}\n\n"
@@ -122,14 +179,21 @@ class LLMClient:
         budget_usd: float | None = None, retry_wait: Any = None,
     ):
         self.s = settings
-        self.backend = backend or GeminiBackend(settings.gemini_api_key.get_secret_value())
+        self.backend = backend or make_backend(settings)
         self.recorder = recorder
         self.budget_usd = budget_usd if budget_usd is not None else settings.run_max_cost_usd
         self.spent_usd = 0.0
         self.calls = 0
         self.tokens_in = 0
         self.tokens_out = 0
-        self._wait = retry_wait or wait_exponential_jitter(initial=2, max=20)
+        base = wait_exponential_jitter(initial=2, max=20)
+
+        def wait(rs: Any) -> float:  # honour the provider's own "retry in N s" (a per-minute token window) up to 65 s
+            ra = getattr(rs.outcome.exception(), "retry_after", None) if rs.outcome else None
+            return min(ra + 1, 65.0) if ra else float(base(rs))
+
+        self._wait = retry_wait or wait
+        self._attempts = 6 if settings.llm_provider == "groq" else 3  # Groq's limit is per minute: a few waits clear it
 
     def _model_and_prices(self, tier: Tier) -> tuple[str, float, float]:
         s = self.s
@@ -143,7 +207,7 @@ class LLMClient:
     async def _generate_with_retry(self, model: str, prompt: str, system: str | None, temp: float | None,
                                    json_schema: dict[str, Any] | None) -> tuple[str, int, int]:
         async for attempt in AsyncRetrying(
-            stop=stop_after_attempt(3), wait=self._wait,
+            stop=stop_after_attempt(self._attempts), wait=self._wait,
             retry=retry_if_exception_type(TransientLLMError), reraise=True,
         ):
             with attempt:
@@ -214,7 +278,7 @@ class LLMClient:
         try:
             return schema.model_validate_json(_strip_fence(res2.text))
         except ValidationError as e:
-            raise SchemaValidationFailed(f"{schema.__name__}: {str(e)[:500]}") from e
+            raise SchemaValidationFailed(f"{schema.__name__}: {str(e)[:500]} | output starts: {res2.text[:400]!r}") from e
 
 
 def make_db_recorder(sessionmaker: Any, run_id: uuid.UUID, trace_id: Callable[[], int | None] = lambda: None) -> Recorder:
