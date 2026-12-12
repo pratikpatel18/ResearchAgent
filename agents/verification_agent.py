@@ -19,6 +19,7 @@ from agents.verification_pure import (
     pick_canonical,
     split_by_value,
     truly_disagree,
+    value_in_passage,
 )
 from schemas.claim_schema import Claim
 from schemas.llm_schema import ChunkVerdict, ExtractionOutput, JudgeOutput
@@ -146,6 +147,11 @@ class VerificationAgent(BaseAgent):
                 warnings.append("judge_missing_claim")
                 rationale = rationale or "Not judged: the judge returned no verdicts for this claim."
                 vs = [ChunkVerdict(chunk_ref=p.canon.chunk_ref, stance="neutral", strength=0.0)]
+            kept = [v.model_copy(update={"stance": "neutral"}) if v.stance == "supports"
+                    and not value_in_passage(p.canon.valstr, by_ref[v.chunk_ref]["text"]) else v for v in vs]
+            if kept != vs:
+                warnings.append(f"support_without_value: {sum(a is not b for a, b in zip(vs, kept))} verdict(s) on {p.ref}")
+            vs = kept
             sup = [v for v in vs if v.stance == "supports"]
             groups = independence_groups([by_ref[v.chunk_ref]["source_ref"] for v in sup], lookup)
             rows.append({

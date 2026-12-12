@@ -72,6 +72,21 @@ def compare_values(a: str | None, b: str | None, tol: float = TOLERANCE) -> Cmp:
     return "agree" if top == 0 or abs(x.amount - y.amount) / top <= tol else "disagree"
 
 
+def value_in_passage(valstr: str | None, passage: str) -> bool:
+    """Guard against judge mistakes: a money/percent claim is only supported by a passage that contains its number,
+    or the yearly/quarterly form of a monthly price. Other claim kinds (dates, counts, words) are not checked.
+    shortcut: a price written in words ("fifteen dollars") or computed by the passage's reader is not found."""
+    n = normalise_value(valstr)
+    if not n or n.kind not in ("money", "percent", "points") or n.amount == 0:
+        return True
+    targets = (n.amount, n.amount * 12, n.amount * 3) if n.kind == "money" else (n.amount,)
+    for raw in _QNUM.findall(passage):
+        m = normalise_value(raw)
+        if m and any(abs(m.amount - x) / max(abs(x), 1e-9) <= TOLERANCE for x in targets):
+            return True
+    return False
+
+
 def numbers_agree(a: str | None, b: str | None, tol: float = TOLERANCE) -> bool:
     return compare_values(a, b, tol) == "agree"
 

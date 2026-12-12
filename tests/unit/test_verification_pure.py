@@ -15,6 +15,7 @@ from agents.verification_pure import (
     pick_canonical,
     split_by_value,
     truly_disagree,
+    value_in_passage,
 )
 
 
@@ -236,3 +237,14 @@ def test_compound_and_cadence_silent_prices_do_not_conflict():
     assert both.compound and both2.compound and not monthly.compound
     same_cadence = _ext("Plus costs $11 billed annually.", "11")
     assert truly_disagree(annual, same_cadence)  # a genuine difference at the same cadence is still a conflict
+
+
+def test_value_in_passage_guards_money_and_percent_support():
+    """Regression (live run): 'Airtable top price is $54' was judged supported by a passage with no 54."""
+    assert not value_in_passage("54 USD/user/month", "Team is $24 and Business is $45 per seat per month.")
+    assert value_in_passage("54 USD/user/month", "Business: $54 per user per month, billed monthly.")
+    assert value_in_passage("59 USD/month", "Pro is $708 a year when billed annually.")  # yearly form of the monthly price
+    assert value_in_passage("15 percent", "Chartwell raised list prices by 15% in January.")
+    assert not value_in_passage("15 percent", "Chartwell raised prices by 10%.")
+    assert value_in_passage("0 USD/month", "The Free plan costs nothing.") and value_in_passage(None, "anything")
+    assert value_in_passage("August 2, 2026", "The date is in the text somewhere else.")  # dates are not checked
