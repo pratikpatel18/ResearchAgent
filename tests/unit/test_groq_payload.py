@@ -69,3 +69,21 @@ def test_token_estimate_counts_prompt_system_schema_and_a_longer_answer_for_json
 
     assert estimate_tokens("x" * 3500, None, None) == 1000 + 800
     assert estimate_tokens("x" * 3500, "y" * 350, {"a": 1}) > 1000 + 100 + 1500
+
+
+def test_parse_model_unwraps_json_that_a_model_put_inside_strings():
+    """Regression (live Groq run): gpt-oss returned judgements as ["{...}", "{...}"] and the run failed."""
+    from pydantic import ValidationError
+
+    from schemas.llm_schema import JudgeOutput
+    from services.llm_client import parse_model
+
+    obj = '{"claim_ref":"K1","rationale":"The passage states the same price clearly.","verdicts":[{"chunk_ref":"S1-C1","stance":"supports","extracted_value":"59","strength":0.9}]}'
+    import json
+
+    wrapped = json.dumps({"judgements": [obj, obj]})          # strings holding objects
+    assert len(parse_model(JudgeOutput, wrapped).judgements) == 2
+    assert len(parse_model(JudgeOutput, json.dumps({"judgements": [json.loads(obj)]})).judgements) == 1  # valid stays valid
+    assert len(parse_model(JudgeOutput, "```json\n" + wrapped + "\n```").judgements) == 2           # fenced
+    with pytest.raises(ValidationError):
+        parse_model(JudgeOutput, json.dumps({"judgements": ["not json at all"]}))                    # still an error

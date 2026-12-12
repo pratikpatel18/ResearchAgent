@@ -222,6 +222,42 @@ def _strip_fence(s: str) -> str:
     return _FENCE.sub("", s.strip())
 
 
+def _unstring(obj: Any) -> Any:
+    """Some models (gpt-oss on Groq) put JSON objects inside strings: ["{\\"a\\":1}"] instead of [{"a":1}]. Unwrap
+    every string that holds a JSON object/array. shortcut: only tried after a normal validation failure, so a
+    legitimate string field that looks like JSON is never altered in a valid output."""
+    if isinstance(obj, str):
+        s = obj.strip()
+        if s[:1] in "{[" and s[-1:] in "}]":
+            with contextlib.suppress(ValueError):
+                return _unstring(json.loads(s))
+        return obj
+    if isinstance(obj, list):
+        return [_unstring(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _unstring(v) for k, v in obj.items()}
+    return obj
+
+
+def parse_model(schema: type[T], raw: str) -> T:
+    """Validate `raw` against `schema`; on failure retry once with stringified JSON unwrapped."""
+    raw = _strip_fence(raw)
+    try:
+        return schema.model_validate_json(raw)
+    except ValidationError as first:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            raise first from None
+        fixed = _unstring(data)
+        if fixed == data:
+            raise
+        try:
+            return schema.model_validate(fixed)
+        except ValidationError:
+            raise first from None
+
+
 class LLMClient:
     def __init__(
         self, settings: Settings, *, backend: Backend | None = None, recorder: Recorder | None = None,
@@ -324,13 +360,13 @@ class LLMClient:
         res = await self._call(prompt, purpose=purpose, tier=tier, system=system, temperature=temperature,
                                json_schema=js)
         try:
-            return schema.model_validate_json(_strip_fence(res.text))
+            return parse_model(schema, res.text)
         except ValidationError as e:
             repair = REPAIR_PROMPT.format(error=str(e)[:1500], output=res.text[:6000])
         res2 = await self._call(repair, purpose="repair", tier=tier, system=system, temperature=temperature,
                                 json_schema=js)
         try:
-            return schema.model_validate_json(_strip_fence(res2.text))
+            return parse_model(schema, res2.text)
         except ValidationError as e:
             raise SchemaValidationFailed(f"{schema.__name__}: {str(e)[:500]} | output starts: {res2.text[:400]!r}") from e
 
