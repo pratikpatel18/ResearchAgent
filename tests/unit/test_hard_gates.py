@@ -1,6 +1,5 @@
-import json
+"""Pure gate logic on small hand-built inputs (no LLM, no search). Real-model behaviour is checked in tests/live/."""
 from copy import deepcopy
-from pathlib import Path
 
 import pytest
 
@@ -17,32 +16,27 @@ from agents.critique_pure import (
 from schemas.report_schema import FeedbackItem, Report
 from services.embed_service import Embedder
 from tests.unit.helpers import mk_settings
-from tests.unit.test_synthesis_agent import claims
+from tests.unit.test_citation_checker import CHUNKS, CLAIMS, base_report
 from tools.citation_checker import check_citations
 
-G = Path(__file__).parents[1] / "fixtures" / "golden"
-load = lambda n: json.loads((G / n).read_text(encoding="utf8"))
-CHUNKS = {c["chunk_ref"]: c["text"] for c in load("chunks.json")}
 EMB = Embedder(mk_settings(embedding_backend="hash"))
-CLAIMS = claims()
 
 
-def report(n=2) -> dict:
-    return deepcopy(load(f"synthesize_{n}.json")["report"])
+def report() -> dict:
+    return base_report()
 
 
 def gates_of(raw: dict) -> list[str]:
     r = Report.model_validate(raw)
-    return hard_gates(r, check_citations(r, CHUNKS, CLAIMS, EMB), CLAIMS)
+    return hard_gates(r, check_citations(r, CHUNKS, deepcopy(CLAIMS), EMB), CLAIMS)
 
 
 def section(raw, key):
     return next(s for s in raw["sections"] if s["key"] == key)
 
 
-def test_the_clean_golden_draft_passes_every_gate_and_draft_one_fails_exactly_hg1_and_hg6():
-    assert gates_of(report(2)) == []
-    assert gates_of(report(1)) == ["HG1", "HG6"]  # WALKTHROUGH section 9
+def test_a_clean_report_passes_every_gate():
+    assert gates_of(report()) == []
 
 
 def _hg1_note(r):
@@ -54,7 +48,8 @@ def _hg1_title(r):
 
 
 def _hg1_cell(r):
-    section(r, "pricing_comparison")["table"][0]["change"]["citations"] = []
+    r["sections"].append({"key": "pricing_comparison", "title": "Pricing comparison", "statements": [], "table": [
+        {"competitor": {"value": "Acme", "citations": []}, "change": {"value": "$49 to $59", "citations": []}}]})
 
 
 def _hg1_limitation(r):
@@ -77,28 +72,28 @@ def test_hg1_ignores_bare_years_and_the_standard_limitation_line():
 
 def test_hg2_unknown_citation_id():
     r = report()
-    r["sections"][0]["statements"][0]["citations"].append("S99-C1")
+    section(r, "findings:Acme Analytics")["statements"][0]["citations"].append("S99-C1")
     g = gates_of(r)
     assert "HG2" in g and set(g) <= {"HG2", "HG6"}  # an id nobody retrieved is also outside the claim's evidence
-    r["sections"][0]["statements"][0]["citations"].remove("S99-C1")
+    section(r, "findings:Acme Analytics")["statements"][0]["citations"].remove("S99-C1")
     assert gates_of(r) == []
 
 
 def test_hg3_hidden_conflict():
     r = report()
+    notes = r["confidence_notes"]["conflicts"]
     r["confidence_notes"]["conflicts"] = []
     assert gates_of(r) == ["HG3"]
-    r["confidence_notes"]["conflicts"] = report()["confidence_notes"]["conflicts"]
+    r["confidence_notes"]["conflicts"] = notes
     assert gates_of(r) == []
 
 
 def test_hg5_unsupported_claim_leak_by_reference_and_by_paraphrase():
     r = report()
-    r["sections"][1]["statements"][0]["claim_refs"] = ["K3", "K6"]  # K6 is unsupported
+    section(r, "findings:Brightlytics")["statements"][0]["claim_refs"] = ["K3", "K6"]  # K6 is unsupported
     assert "HG5" in gates_of(r)
     r2 = report()
-    st = section(r2, "findings:Brightlytics")["statements"][0]
-    st["text"] = "Brightlytics is shutting down."  # same words as unsupported K6, but refs a legitimate claim (K3)
+    section(r2, "findings:Brightlytics")["statements"][0]["text"] = "Brightlytics is shutting down."  # K6's words, refs K3
     assert gates_of(r2) == ["HG5"]
 
 
@@ -110,7 +105,7 @@ def test_hg6_citation_outside_the_claims_evidence():
 
 def test_hg7_wrong_label():
     r = report()
-    section(r, "findings:Acme Analytics")["statements"][1]["confidence_label"] = "verified"  # K2 is low_confidence
+    section(r, "findings:Brightlytics")["statements"][0]["confidence_label"] = "verified"  # K3 is low_confidence
     assert gates_of(r) == ["HG7"]
 
 
@@ -129,7 +124,10 @@ def test_a_high_score_cannot_override_a_failed_gate_and_the_threshold_is_inclusi
 
 
 def test_deterministic_findings_become_valid_concrete_feedback():
-    r = Report.model_validate(report(1))
+    raw = report()
+    raw["confidence_notes"]["conflicts"][0]["note"] = "The real figure is probably about 12%."
+    section(raw, "findings:Brightlytics")["statements"][0]["citations"] = ["S3-C1", "S8-C1"]
+    r = Report.model_validate(raw)
     chk = check_citations(r, CHUNKS, CLAIMS, EMB)
     fb = deterministic_feedback(r, chk, CLAIMS, [("findings:Acme", "Acme")], regressions=["HG7"])
     sev = [f.severity for f in fb]

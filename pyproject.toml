@@ -39,6 +39,8 @@ include = ["agents*", "graph*", "tools*", "schemas*", "services*", "api*", "db*"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+addopts = "-m 'not live'"
+markers = ["live: uses real Gemini/Tavily/MiniLM and costs quota; run with `pytest -m live`"]
 
 [tool.ruff]
 line-length = 110

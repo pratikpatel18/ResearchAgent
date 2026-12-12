@@ -1,3 +1,5 @@
+> **Project rule (D-022): no fake LLM, no fake search results, no scripted responders.** Where this file describes `FakeLLM`, respx-mocked search or golden fixtures, read it as superseded: pure functions are unit-tested on small hand-built inputs, and everything else is verified by real runs (`pytest -m live`, `python -m scripts.chain_agents`).
+
 # TESTING.md: Test strategy
 
 > v1.1 · Goal: every agent behaviour is testable **without spending API money**. CI runs offline with a fake LLM and mocked search.

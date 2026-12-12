@@ -149,8 +149,9 @@ Apply the v1.1 doc changes ([CHANGELOG.md](CHANGELOG.md)) to what Phases 1–2 a
 ## Parked: open items from Phases 0-5 (decide later)
 Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 on both the main and fallback models), so live checks could not run.
 - [ ] **Live recheck of the majority rule (D-021).** Run `python -m scripts.live_phase4 "What are the EU AI Act obligations and effective dates for high-risk AI systems?" regulatory_summary`. Expect the Annex III 2 December 2027 claim (4 sources, one stale dissenter) to be `verified`, with the dissent in its rationale. The unit tests pass; this has not been seen live.
+- [ ] **Run the real-run suite: `pytest -m live`** (two real queries, 16 invariant tests; replaces the deleted fake-based agent tests, D-022). Never run yet. Also `python -m scripts.chain_agents "<query>" [report_type]`. Read every `conflicting` and `low_confidence` claim and the critique feedback.
 - [ ] **Live Phase 7 queries.** `python -m scripts.chain_agents --live "<query>" [report_type]` on two queries (try a regulatory_summary and a sales_call_prep one). Read every `conflicting` and `low_confidence` claim and the critique feedback; fix prompts or code. Not yet run (quota).
-- [ ] **Live Phase 6 gate.** Run `python -m scripts.live_phase6` (real Gemini critique of the clean golden draft and a deliberately broken one). Expect: clean draft passes with no gates; broken draft fails HG2, HG3 and HG6 with concrete feedback. Not yet run (quota).
+- [ ] **Live Phase 6 gate.** The golden-draft script was removed (hand-written drafts). Covered by `tests/live/test_pipeline_live.py::test_critique_is_consistent_with_an_independent_recomputation`; a deliberately broken *real* draft (remove two citations from a real run's report, re-run Critique) is still to be added.
 - [ ] **Set `PRICE_*` in `.env`** (input/output price per million tokens, main, fast and fallback models). Until then the cost guard never fires.
 - [ ] **Judge marks historical facts as contradicted** ("original date was August 2, 2026" came out `conflicting`). Maybe a prompt tweak.
 - [ ] **Compound claims get partial support** ("IPO on Sept 19 at $27 per share"). The extractor should split them into single facts.
@@ -158,6 +159,7 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [ ] **Snapshot values flagged as conflicts** (market cap on different dates).
 - [ ] **Majority-rule thresholds (3 supporters, 1 dissenter) untuned**, based on two queries.
 - [ ] **Quota/overload handling:** a 429 daily-quota error is retried and falls back like a 503, but both models share one key quota, so a quota run-out still fails the run. Decide on a clearer error message or a second key.
+- [ ] **Lost coverage after D-022:** automated tests for LLM-client retry, fallback, budget and schema repair; web-search provider fallback; agent unit tests. Decide whether to accept this, or add real-failure tests.
 - [ ] Remaining unchecked risks from the Phase 0-5 audit (CI never run, MiniLM-only-in-live, untuned clustering threshold, end-to-end integration in Phases 7-8).
 
 ## Phase 6: Critique Agent (3 days) ✅ (code and tests; live gate parked)
@@ -176,7 +178,7 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
   - [x] Critique row persisted with gate list and feedback
 - **Gate:** all tests green; critique of a deliberately broken draft (remove two citations) fails with correct gates and useful feedback. *Tests green and the broken-draft case passes with the scripted LLM; the real-Gemini run (`python -m scripts.live_phase6`) is parked below.*
 
-## Phase 7: Agent integration and hardening (2 days) ✅ (live queries parked)
+## Phase 7: Agent integration and hardening (2 days) (code done; real-run gate parked)
 - [x] `scripts/chain_agents.py`: run Retrieval → Verification → Synthesis → Critique **manually, without the graph**, on fixtures
 - [x] Contract tests: each agent's output keys equal its owned keys; claims and revisions survive a DB round trip
 - [x] Run the **full agent suite** and fix flaky or slow tests
