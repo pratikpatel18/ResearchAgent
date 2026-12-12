@@ -267,6 +267,14 @@ def decide_status(n_independent: int, has_contradiction: bool, n_supporting: int
     return "low_confidence"
 
 
+MAJORITY_MIN = 3
+
+
+def is_outvoted(n_independent_support: int, n_independent_contra: int) -> bool:
+    """One dissenting source against a clear majority (>= 3 independent sources) is dissent, not a conflict."""
+    return n_independent_contra == 1 and n_independent_support >= MAJORITY_MIN
+
+
 def confidence(n_independent: int, mean_reliability: float, mean_entailment: float, status: str) -> float:
     base = 0.60 * min(n_independent, 3) / 3 + 0.25 * mean_reliability + 0.15 * mean_entailment
     return round(max(0.0, min(base, 0.40 if status == "conflicting" else 1.0)), 3)

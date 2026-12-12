@@ -14,6 +14,7 @@ from agents.verification_pure import (
     counts_as_contradiction,
     decide_status,
     independence_groups,
+    is_outvoted,
     normalise_period,
     pick_canonical,
     split_by_value,
@@ -150,16 +151,25 @@ class VerificationAgent(BaseAgent):
             rows.append({
                 "plan": p, "rationale": rationale, "verdicts": vs, "n_sup": len(sup), "n_ind": len(groups),
                 "supports": {v.chunk_ref for v in sup},
+                "n_contra": 0,
                 "contra": {v.chunk_ref for v in vs if counts_as_contradiction(p.canon.valstr, v.stance,
                                                                               v.extracted_value, v.strength)},
                 "rel": float(np.mean([by_ref[v.chunk_ref]["reliability"] for v in sup])) if sup else 0.0,
                 "ent": float(np.mean([v.strength for v in sup])) if sup else 0.0})
+        for r in rows:  # independent dissenters, and whether a clear majority outvotes them
+            r["n_contra"] = len(independence_groups([by_ref[c]["source_ref"] for c in r["contra"]], lookup))
+            r["outvoted"] = is_outvoted(r["n_ind"], r["n_contra"])
         # a supported sibling with a disagreeing value is a conflict even if the judge missed the cross-evidence
         for r in rows:
             gid = r["plan"].group_id
-            sibling = bool(gid) and any(o is not r and o["plan"].group_id == gid and o["n_sup"] > 0 for o in rows)
-            r["status"] = decide_status(r["n_ind"], bool(r["contra"]) or (sibling and r["n_sup"] > 0),
+            sib = [o for o in rows if o is not r and gid and o["plan"].group_id == gid and o["n_sup"] > 0
+                   and truly_disagree(o["plan"].canon, r["plan"].canon)]  # group mates that agree are not dissenters
+            sibling = bool(sib) and not (r["n_ind"] >= 3 and all(o["n_ind"] <= 1 for o in sib))  # majority wins
+            r["status"] = decide_status(r["n_ind"], (bool(r["contra"]) and not r["outvoted"]) or (sibling and r["n_sup"] > 0),
                                         r["n_sup"], min_ind)
+            if r["outvoted"] and r["status"] == "verified":
+                r["rationale"] += (f" Outvoted dissent: {', '.join(sorted(r['contra']))} disagrees, "
+                                   f"while {r['n_ind']} independent sources agree.")
         # conflicts share one group id: siblings, and claims whose contradicting chunk supports the other claim
         parent = list(range(len(rows)))
 
@@ -181,12 +191,14 @@ class VerificationAgent(BaseAgent):
             claims.append({
                 "claim_ref": p.ref, "text": p.canon.text, "subject": p.canon.subject, "predicate": p.canon.predicate,
                 "value": p.canon.value, "unit": p.canon.unit, "time_period": p.canon.period, "status": r["status"],
-                "confidence": confidence(r["n_ind"], r["rel"], r["ent"], r["status"]) if r["n_sup"] else 0.0,
+                "confidence": round(max(0.0, confidence(r["n_ind"], r["rel"], r["ent"], r["status"])
+                                        - (0.05 if r["outvoted"] and r["status"] == "verified" else 0.0)), 3)
+                              if r["n_sup"] else 0.0,
                 "independent_source_count": r["n_ind"], "conflict_group_id": gid, "rationale": r["rationale"],
                 "cluster_id": p.cluster_id, "sub_query_index": p.canon.sub_query_index,
                 # a conflicting claim may cite the side that contradicts it, so both values stay citable
                 "allowed_citations": [v.chunk_ref for v in r["verdicts"] if v.chunk_ref in r["supports"]
-                                      or (r["status"] == "conflicting" and v.chunk_ref in r["contra"])],
+                                      or ((r["status"] == "conflicting" or r["outvoted"]) and v.chunk_ref in r["contra"])],
                 "evidence": [{"chunk_ref": v.chunk_ref, "stance": v.stance, "extracted_value": v.extracted_value,
                               "similarity": round(float(np.dot(p.canon.vec, vecs[v.chunk_ref])), 4),
                               "strength": v.strength} for v in r["verdicts"]]})

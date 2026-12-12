@@ -11,6 +11,7 @@ from sqlalchemy.pool import NullPool
 
 from agents.base import AgentError, Deps
 from agents.verification_agent import VerificationAgent
+from agents.verification_pure import confidence
 from config import get_settings
 from services import trace_service as ts
 from services.embed_service import Embedder
@@ -322,3 +323,59 @@ async def test_budget_exhausted_fails_the_node_before_any_call(sm):
     with pytest.raises(BudgetExceeded):
         await run(build(sm, LLMClient(mk_settings(), backend=backend, budget_usd=0.0)), rid, chunks)
     assert backend.calls == []
+
+
+# ---------- majority rule: one stale source does not override a clear majority ----------
+async def _dissent_run(sm, n_support):
+    specs = [chunk(f"S{i}-C1", "Acme costs $5 per month.") for i in range(1, n_support + 1)]
+    specs.append(chunk(f"S{n_support + 1}-C1", "Acme costs $7 per month.", rel=0.4))
+    rid, chunks = await seed(sm, specs)
+    stale = f"S{n_support + 1}-C1"
+
+    def judge(prompt):
+        v = [{"chunk_ref": f"S{i}-C1", "stance": "supports", "extracted_value": "$5/month", "strength": 0.9}
+             for i in range(1, n_support + 1)]
+        v.append({"chunk_ref": stale, "stance": "contradicts", "extracted_value": "$7/month", "strength": 0.9})
+        return {"judgements": [{"claim_ref": "K1", "rationale": "Several passages give $5; one gives $7.", "verdicts": v}]}
+
+    llm = FakeLLM({"extract_claims": [{"claims": [ec("Acme costs $5 per month.", "S1-C1", value="5", unit="USD/month")]}],
+                   "judge_evidence": [judge]})
+    return (await run(build(sm, llm), rid, chunks))["claims"][0], stale
+
+
+async def test_four_sources_outvote_one_stale_dissenter(sm):
+    c, stale = await _dissent_run(sm, 4)
+    assert c["status"] == "verified" and c["independent_source_count"] == 4 and c["conflict_group_id"] is None
+    assert stale in c["allowed_citations"] and "Outvoted dissent" in c["rationale"]  # still visible and citable
+    assert c["confidence"] == pytest.approx(confidence(4, 0.6, 0.9, "verified") - 0.05, abs=0.002)
+
+
+async def test_two_sources_do_not_outvote_one_dissenter(sm):
+    c, stale = await _dissent_run(sm, 2)
+    assert c["status"] == "conflicting" and c["confidence"] <= 0.4 and stale in c["allowed_citations"]
+
+
+def test_agreeing_group_mates_are_not_each_others_dissenters():
+    """Regression from the live AI Act run: K1, K2 and K14 agreed with each other but shared a group with one
+    outlier, so each counted the others as 'siblings' and all became conflicting."""
+    from agents.verification_agent import Plan
+    from agents.verification_pure import Ext
+    from schemas.llm_schema import ChunkVerdict
+
+    def plan(ref, val, chunk_ref, text_):
+        e = Ext(text_, "Acme Pro", "price", val, "USD/month", "2026", chunk_ref, 0.6, 0, 0)
+        e.vec = np.ones(2, dtype="float32")
+        return Plan(ref, e, "C" + ref[1:], "G1", [chunk_ref])
+
+    by_ref = {f"S{i}-C1": {"source_ref": f"S{i}", "publisher_group": f"g{i}", "reliability": 0.6, "text": "t",
+                          "duplicate_of": None} for i in range(1, 6)}
+    vecs = {r: np.ones(2, dtype="float32") for r in by_ref}
+    sup = lambda *refs: ("Judged.", [ChunkVerdict(chunk_ref=r, stance="supports", strength=0.9) for r in refs])
+    judged = {"K1": sup("S1-C1", "S2-C1", "S3-C1", "S4-C1"), "K2": sup("S1-C1", "S2-C1", "S3-C1", "S4-C1"),
+              "K3": sup("S5-C1")}
+    plans = [plan("K1", "5", "S1-C1", "Acme Pro costs $5 a month."), plan("K2", "5", "S2-C1", "Acme Pro is $5 monthly."),
+             plan("K3", "7", "S5-C1", "Acme Pro costs $7 a month.")]
+    agent = VerificationAgent.__new__(VerificationAgent)
+    out = agent._decide(plans, judged, by_ref, vecs, 2, [])
+    assert [c["status"] for c in out] == ["verified", "verified", "conflicting"]  # the outlier alone is disputed
+    assert out[0]["confidence"] > 0.8 and out[2]["conflict_group_id"]

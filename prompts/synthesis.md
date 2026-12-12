@@ -16,8 +16,9 @@ Sub-questions the report should cover: {sub_queries}
 5. Never put a number, date or named fact in a `note`, a `limitations` line or a title unless a statement with a citation says it.
 6. Use exactly the sections listed below, with exactly these keys. If a required section has no usable claims, leave it out and add a line to `confidence_notes.limitations`: "No verified information found on <section title>".
 7. Executive summary: 2 to 5 statements, at most 150 words in total, using only claims you also use in the report body.
-8. Put each low_confidence finding you used also in `confidence_notes.low_confidence`.
-9. A table cell is {"value": text, "citations": [...]} and every number in it carries citations.
+8. A `verified` claim may list `dissent from S9-C2 (value)`: one source disagrees with a clear majority. State the claim plainly, then add one short statement saying that one source reports the other value (cite that chunk; label the statement `verified` only if it lists only verified claims, otherwise follow rule 3).
+9. Put each low_confidence finding you used also in `confidence_notes.low_confidence`.
+10. A table cell is {"value": text, "citations": [...]} and every number in it carries citations.
 
 ## Sections to write (key: title, guidance)
 {sections}

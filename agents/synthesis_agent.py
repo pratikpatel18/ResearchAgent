@@ -22,8 +22,10 @@ TEMPLATES = yaml.safe_load((Path(__file__).parents[1] / "config" / "templates.ya
 def claim_table(claims: list[dict[str, Any]]) -> str:
     def other_side(c: dict[str, Any]) -> str:
         """A conflicting claim lists what contradicts it, so the writer can show both values."""
-        return "".join(f" | contradicted by {e['chunk_ref']}" + (f" ({e['extracted_value']})" if e.get("extracted_value") else "")
-                       for e in c.get("evidence", []) if c["status"] == "conflicting" and e["stance"] == "contradicts")
+        word = "contradicted by" if c["status"] == "conflicting" else "dissent from"  # dissent: outvoted by a majority
+        return "".join(f" | {word} {e['chunk_ref']}" + (f" ({e['extracted_value']})" if e.get("extracted_value") else "")
+                       for e in c.get("evidence", []) if e["stance"] == "contradicts" and c["status"] != "unsupported"
+                       and e["chunk_ref"] in c["allowed_citations"])
 
     return "\n".join(
         f"{c['claim_ref']} | {c['status']} | {c['confidence']:.3f} | {(c.get('conflict_group_id') or '')[:8]} | "

@@ -210,3 +210,10 @@ def test_paraphrased_annex_iii_date_claims_form_one_cluster_but_annex_i_stays_ap
             mk("High-risk Annex III", "effective date", "2027-12", "S3-C1"),
             mk("Annex I product-embedded systems", "compliance deadline", "2028-08", "S4-C1")]
     assert [[e.chunk_ref for e in c] for c in cluster_extractions(exts)] == [["S1-C1", "S2-C1", "S3-C1"], ["S4-C1"]]
+
+
+def test_is_outvoted_needs_a_clear_majority_and_a_single_dissenter():
+    from agents.verification_pure import is_outvoted
+
+    assert is_outvoted(4, 1) and is_outvoted(3, 1)
+    assert not is_outvoted(2, 1) and not is_outvoted(4, 2) and not is_outvoted(4, 0) and not is_outvoted(1, 1)
