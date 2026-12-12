@@ -16,6 +16,7 @@ from services.llm_client import SchemaValidationFailed
 from services.prompts import load_prompt, render
 from services.reliability import reliability_score
 from tools.chunker import chunk_text
+from tools.text_clean import clean_page_text
 from tools.url_safety import content_hash, publisher_group
 from tools.web_search import SearchUnavailable
 
@@ -168,7 +169,7 @@ class RetrievalAgent(BaseAgent):
                 src = sources[r.url] = Src(r.url, "web", r.title or r.domain, r.url, r.domain,
                                            parse_date(r.published_at), content_hash(r.content), None, i)
                 seen: set[str] = set()
-                pieces = await asyncio.to_thread(chunk_text, r.content[:MAX_SOURCE_CHARS], count,
+                pieces = await asyncio.to_thread(chunk_text, clean_page_text(r.content)[:MAX_SOURCE_CHARS], count,
                                                  st.chunk_size_tokens, st.chunk_overlap_tokens)
                 for p in pieces:
                     h = content_hash(p.text)
