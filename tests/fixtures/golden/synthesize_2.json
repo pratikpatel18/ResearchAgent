@@ -1,0 +1,299 @@
+{
+  "report": {
+    "title": "SaaS analytics competitor pricing, 2026",
+    "query": "Compare 2026 pricing changes of the top 3 SaaS analytics competitors: Acme Analytics, Brightlytics and Chartwell",
+    "report_type": "competitor_brief",
+    "executive_summary": {
+      "key": "executive_summary",
+      "title": "Executive summary",
+      "statements": [
+        {
+          "text": "Acme Analytics' Pro plan costs $59 per month in 2026.",
+          "citations": [
+            "S1-C1",
+            "S2-C1"
+          ],
+          "claim_refs": [
+            "K1"
+          ],
+          "confidence_label": "verified"
+        },
+        {
+          "text": "One source reports that Brightlytics added a free tier for up to 3 users in February 2026.",
+          "citations": [
+            "S3-C1"
+          ],
+          "claim_refs": [
+            "K3"
+          ],
+          "confidence_label": "low_confidence"
+        },
+        {
+          "text": "Biz Journal reports a 15% increase in 2026.",
+          "citations": [
+            "S5-C1"
+          ],
+          "claim_refs": [
+            "K4"
+          ],
+          "confidence_label": "conflicting"
+        },
+        {
+          "text": "Analytics Review reports a 10% increase in 2026.",
+          "citations": [
+            "S6-C1"
+          ],
+          "claim_refs": [
+            "K5"
+          ],
+          "confidence_label": "conflicting"
+        }
+      ],
+      "table": null
+    },
+    "sections": [
+      {
+        "key": "findings:Acme Analytics",
+        "title": "Acme Analytics",
+        "statements": [
+          {
+            "text": "Acme Analytics' Pro plan costs $59 per month in 2026.",
+            "citations": [
+              "S1-C1",
+              "S2-C1"
+            ],
+            "claim_refs": [
+              "K1"
+            ],
+            "confidence_label": "verified"
+          },
+          {
+            "text": "According to internal notes, the Pro plan cost $49 per month in Q3 2025.",
+            "citations": [
+              "S4-C1"
+            ],
+            "claim_refs": [
+              "K2"
+            ],
+            "confidence_label": "low_confidence"
+          }
+        ],
+        "table": null
+      },
+      {
+        "key": "findings:Brightlytics",
+        "title": "Brightlytics",
+        "statements": [
+          {
+            "text": "One source reports that Brightlytics added a free tier for up to 3 users in February 2026.",
+            "citations": [
+              "S3-C1"
+            ],
+            "claim_refs": [
+              "K3"
+            ],
+            "confidence_label": "low_confidence"
+          }
+        ],
+        "table": null
+      },
+      {
+        "key": "findings:Chartwell",
+        "title": "Chartwell",
+        "statements": [
+          {
+            "text": "Biz Journal reports a 15% increase in 2026.",
+            "citations": [
+              "S5-C1"
+            ],
+            "claim_refs": [
+              "K4"
+            ],
+            "confidence_label": "conflicting"
+          },
+          {
+            "text": "Analytics Review reports a 10% increase in 2026.",
+            "citations": [
+              "S6-C1"
+            ],
+            "claim_refs": [
+              "K5"
+            ],
+            "confidence_label": "conflicting"
+          }
+        ],
+        "table": null
+      },
+      {
+        "key": "pricing_comparison",
+        "title": "Pricing comparison",
+        "statements": [],
+        "table": [
+          {
+            "competitor": {
+              "value": "Acme Analytics",
+              "citations": []
+            },
+            "change": {
+              "value": "Pro $49 → $59 per month",
+              "citations": [
+                "S4-C1",
+                "S1-C1"
+              ]
+            }
+          },
+          {
+            "competitor": {
+              "value": "Brightlytics",
+              "citations": []
+            },
+            "change": {
+              "value": "New free tier (≤ 3 users)",
+              "citations": [
+                "S3-C1"
+              ]
+            }
+          },
+          {
+            "competitor": {
+              "value": "Chartwell",
+              "citations": []
+            },
+            "change": {
+              "value": "+15 % or +10 % (sources disagree)",
+              "citations": [
+                "S5-C1",
+                "S6-C1"
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "confidence_notes": {
+      "conflicts": [
+        {
+          "topic": "Chartwell 2026 price increase",
+          "positions": [
+            {
+              "text": "Biz Journal reports a 15% increase in 2026.",
+              "citations": [
+                "S5-C1"
+              ],
+              "claim_refs": [
+                "K4"
+              ],
+              "confidence_label": "conflicting"
+            },
+            {
+              "text": "Analytics Review reports a 10% increase in 2026.",
+              "citations": [
+                "S6-C1"
+              ],
+              "claim_refs": [
+                "K5"
+              ],
+              "confidence_label": "conflicting"
+            }
+          ],
+          "note": "The sources disagree on the size of the increase."
+        }
+      ],
+      "low_confidence": [
+        {
+          "text": "One source reports that Brightlytics added a free tier for up to 3 users in February 2026.",
+          "citations": [
+            "S3-C1"
+          ],
+          "claim_refs": [
+            "K3"
+          ],
+          "confidence_label": "low_confidence"
+        }
+      ],
+      "limitations": []
+    },
+    "sources": [
+      {
+        "source_ref": "S1",
+        "title": "Tech Daily",
+        "url": "https://techdaily.example/article",
+        "domain": "techdaily.example",
+        "origin": "web",
+        "retrieved_at": "2026-12-12T00:00:00Z"
+      },
+      {
+        "source_ref": "S2",
+        "title": "SaaS Weekly",
+        "url": "https://saasweekly.example/article",
+        "domain": "saasweekly.example",
+        "origin": "web",
+        "retrieved_at": "2026-12-12T00:00:00Z"
+      },
+      {
+        "source_ref": "S3",
+        "title": "Brightlytics press release",
+        "url": "https://prwire.example/article",
+        "domain": "prwire.example",
+        "origin": "web",
+        "retrieved_at": "2026-12-12T00:00:00Z"
+      },
+      {
+        "source_ref": "S4",
+        "title": "Competitor notes 2025",
+        "url": null,
+        "domain": "internal",
+        "origin": "internal",
+        "retrieved_at": "2026-12-12T00:00:00Z"
+      },
+      {
+        "source_ref": "S5",
+        "title": "Biz Journal",
+        "url": "https://bizjournal.example/article",
+        "domain": "bizjournal.example",
+        "origin": "web",
+        "retrieved_at": "2026-12-12T00:00:00Z"
+      },
+      {
+        "source_ref": "S6",
+        "title": "Analytics Review",
+        "url": "https://analyticsreview.example/article",
+        "domain": "analyticsreview.example",
+        "origin": "web",
+        "retrieved_at": "2026-12-12T00:00:00Z"
+      },
+      {
+        "source_ref": "S7",
+        "title": "Newsbeat",
+        "url": "https://newsbeat.example/article",
+        "domain": "newsbeat.example",
+        "origin": "web",
+        "retrieved_at": "2026-12-12T00:00:00Z"
+      }
+    ],
+    "generated_at": "2026-12-12T00:00:00Z",
+    "revision": 2
+  },
+  "changes_made": [
+    {
+      "feedback_idx": 0,
+      "action": "addressed",
+      "reason": "Removed the 12% estimate; the note now says the sources disagree."
+    },
+    {
+      "feedback_idx": 1,
+      "action": "addressed",
+      "reason": "Cited S3-C1 only; S8-C1 removed."
+    },
+    {
+      "feedback_idx": 2,
+      "action": "addressed",
+      "reason": "Added an Acme section with K1 plain and K2 hedged as internal."
+    },
+    {
+      "feedback_idx": 3,
+      "action": "addressed",
+      "reason": "Added a Chartwell section listing 15% and 10% with citations."
+    }
+  ]
+}

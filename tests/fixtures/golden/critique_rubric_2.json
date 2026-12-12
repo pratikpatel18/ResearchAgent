@@ -1,0 +1,11 @@
+{
+  "rationale": "Every statement is backed by its claims, both Chartwell figures are shown, and all required sections are present. Wording is concise.",
+  "scores": {
+    "factual_grounding": 0.92,
+    "completeness": 0.88,
+    "source_coverage": 0.85,
+    "confidence_calibration": 0.9,
+    "clarity": 0.88
+  },
+  "feedback": []
+}

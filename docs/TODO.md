@@ -19,7 +19,7 @@
 | 0 | Setup | ½ d | ✅ |
 | 1 | Core foundations: config, logging, schemas, DB | 3 d | ✅ |
 | 2 | LLM client and tools | 4 d | ✅ |
-| 2.5 | **Spec sync** (apply docs v1.1 to code already written) | ½ d | ☐ |
+| 2.5 | **Spec sync** (apply docs v1.1 to code already written) | ½ d | ✅ |
 | 3 | BaseAgent + **Retrieval Agent** | 3 d | ☐ |
 | 4 | **Verification Agent** | 5 d | ☐ |
 | 5 | **Synthesis Agent** | 3 d | ☐ |
@@ -79,16 +79,16 @@
 
 ## Phase 2.5: Spec sync (½ day)
 Apply the v1.1 doc changes ([CHANGELOG.md](CHANGELOG.md)) to what Phases 1–2 already built.
-- [ ] Chunker defaults 250/40 using the embedding tokenizer; test that no chunk exceeds 256 word-pieces
-- [ ] Schemas: `claim_refs`, `TableCell`, `SynthesisOutput`, `ChangeItem`, `Evidence.strength`, `schemas/llm_schema.py`; claim refs `K#`
-- [ ] `db/schema.sql`: `run_events`, `request_hash`, `origin_chunk_id`, `cluster_id`, `strength`, partial unique index on documents, reliability default 0.40, `max_iterations` 1–5
-- [ ] `config.py` + `.env.example`: `MIN_SCORE_GAIN`, `MAX_QUEUED_RUNS`, `MAX_CLAIMS`, `EXTRACT_CHUNKS_PER_CALL`, `MAX_CLAIM_CLUSTERS`, `JUDGE_CLUSTERS_PER_CALL`
-- [ ] `web_search`: use Tavily `raw_content`; mark SerpAPI results `snippet_only`
-- [ ] FAISS: write lock + atomic save; embedding/FAISS calls wrapped for `asyncio.to_thread`
-- [ ] CI: `EMBEDDING_BACKEND=hash`
-- [ ] Pin the `anthropic` SDK; record whether it supports structured output and temperature in [DECISIONS.md](DECISIONS.md)
-- [ ] Create `config/reliability.yaml` and `config/templates.yaml` ([REPORT_TEMPLATES.md](REPORT_TEMPLATES.md))
-- [ ] Turn [WALKTHROUGH.md](WALKTHROUGH.md) into `tests/fixtures/golden/*.json`
+- [x] Chunker defaults 250/40 using the embedding tokenizer; test that no chunk exceeds 256 word-pieces
+- [x] Schemas: `claim_refs`, `TableCell`, `SynthesisOutput`, `ChangeItem`, `Evidence.strength`, `schemas/llm_schema.py`; claim refs `K#`
+- [x] `db/schema.sql`: `run_events`, `request_hash`, `origin_chunk_id`, `cluster_id`, `strength`, partial unique index on documents, reliability default 0.40, `max_iterations` 1–5
+- [x] `config.py` + `.env.example`: `MIN_SCORE_GAIN`, `MAX_QUEUED_RUNS`, `MAX_CLAIMS`, `EXTRACT_CHUNKS_PER_CALL`, `MAX_CLAIM_CLUSTERS`, `JUDGE_CLUSTERS_PER_CALL`
+- [x] `web_search`: use Tavily `raw_content`; mark SerpAPI results `snippet_only`
+- [x] FAISS: write lock + atomic save; embedding/FAISS calls wrapped for `asyncio.to_thread`
+- [x] CI: `EMBEDDING_BACKEND=hash`
+- [x] Pin the `anthropic` SDK; record whether it supports structured output and temperature in [DECISIONS.md](DECISIONS.md)
+- [x] Create `config/reliability.yaml` and `config/templates.yaml` ([REPORT_TEMPLATES.md](REPORT_TEMPLATES.md))
+- [x] Turn [WALKTHROUGH.md](WALKTHROUGH.md) into `tests/fixtures/golden/*.json`
 - **Gate:** `pytest -q` green; schema applies cleanly on an empty database; golden fixtures validate against the schemas
 
 ## Phase 3: BaseAgent + Retrieval Agent (3 days)

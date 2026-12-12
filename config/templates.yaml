@@ -1,0 +1,32 @@
+# Section templates per report_type (REPORT_TEMPLATES.md). Data, not code: a new type = a new block here.
+# executive_summary, confidence_notes and sources are Report fields, not sections.
+competitor_brief:
+  sections:
+    - {key: "findings:", title: "{entity}", required: true, repeat_per_entity: true, condition: null,
+       guidance: "Pricing changes, plans and packaging for this competitor, dated where possible."}
+    - {key: pricing_comparison, title: Pricing comparison, required: false, repeat_per_entity: false,
+       condition: "min_numeric_pricing_competitors: 2",
+       guidance: "Table of TableCell{value, citations}; columns competitor, change, current_price when known."}
+    - {key: market_notes, title: Cross-competitor observations, required: false, repeat_per_entity: false,
+       condition: "claims_involve_min_entities: 2",
+       guidance: "Only claims that involve two or more competitors. No speculation."}
+sales_call_prep:
+  sections:
+    - {key: company_overview, title: Company overview, required: true, repeat_per_entity: false, condition: null,
+       guidance: "What they sell, size, HQ, leadership (all cited)."}
+    - {key: funding_history, title: Funding history, required: true, repeat_per_entity: false, condition: null,
+       guidance: "Rounds, dates, amounts, investors."}
+    - {key: recent_news, title: Recent news, required: true, repeat_per_entity: false, condition: null,
+       guidance: "Last 12 months, newest first."}
+    - {key: likely_pain_points, title: Likely pain points, required: true, repeat_per_entity: false, condition: null,
+       guidance: "Phrase as inference. Each point must cite the facts it rests on; label no stronger than the weakest cited claim."}
+regulatory_summary:
+  sections:
+    - {key: applicable_regulations, title: Applicable regulations, required: true, repeat_per_entity: false, condition: null,
+       guidance: "Name, jurisdiction, who it applies to."}
+    - {key: obligations, title: Key obligations, required: true, repeat_per_entity: false, condition: null,
+       guidance: "One statement per obligation; prefer primary sources (.gov, regulator sites)."}
+    - {key: effective_dates, title: Effective dates, required: true, repeat_per_entity: false, condition: null,
+       guidance: "Dated statements; flag phased deadlines."}
+    - {key: open_questions, title: Open questions, required: false, repeat_per_entity: false,
+       condition: "sources_conflict_or_silent", guidance: "Each item cites what is known. Always add the limitation 'Not legal advice'."}

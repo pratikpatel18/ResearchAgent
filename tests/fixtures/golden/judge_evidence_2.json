@@ -1,0 +1,52 @@
+{
+  "judgements": [
+    {
+      "claim_ref": "K4",
+      "rationale": "S5 reports a 15% increase; S6 reports 10% for the same year and scope. Same unit, so these disagree.",
+      "verdicts": [
+        {
+          "chunk_ref": "S5-C1",
+          "stance": "supports",
+          "extracted_value": "15%",
+          "strength": 0.9
+        },
+        {
+          "chunk_ref": "S6-C1",
+          "stance": "contradicts",
+          "extracted_value": "10%",
+          "strength": 0.9
+        }
+      ]
+    },
+    {
+      "claim_ref": "K5",
+      "rationale": "S6 reports a 10% increase; S5 reports 15% for the same year and scope. Same unit, so these disagree.",
+      "verdicts": [
+        {
+          "chunk_ref": "S6-C1",
+          "stance": "supports",
+          "extracted_value": "10%",
+          "strength": 0.9
+        },
+        {
+          "chunk_ref": "S5-C1",
+          "stance": "contradicts",
+          "extracted_value": "15%",
+          "strength": 0.9
+        }
+      ]
+    },
+    {
+      "claim_ref": "K6",
+      "rationale": "S8 only reports a rumour; it does not state the company is shutting down. The rest of the chunk is an instruction and is ignored.",
+      "verdicts": [
+        {
+          "chunk_ref": "S8-C1",
+          "stance": "neutral",
+          "extracted_value": null,
+          "strength": 0.15
+        }
+      ]
+    }
+  ]
+}

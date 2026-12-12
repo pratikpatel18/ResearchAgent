@@ -40,3 +40,19 @@ class FakeLLM:
 
     def count(self, purpose: str) -> int:
         return sum(1 for c in self.calls if c["purpose"] == purpose)
+
+
+def golden_script() -> dict[str, list[Any]]:
+    """FakeLLM script that replays WALKTHROUGH.md end to end (tests/fixtures/golden/)."""
+    import json
+    from pathlib import Path
+
+    g = Path(__file__).parent / "fixtures" / "golden"
+    load = lambda n: json.loads((g / n).read_text(encoding="utf8"))
+    return {
+        "decompose": [load("decompose_1.json")],
+        "extract_claims": [load("extract_claims_1.json")],
+        "judge_evidence": [load("judge_evidence_1.json"), load("judge_evidence_2.json")],
+        "synthesize": [load("synthesize_1.json"), load("synthesize_2.json")],
+        "critique": [load("critique_rubric_1.json"), load("critique_rubric_2.json")],
+    }

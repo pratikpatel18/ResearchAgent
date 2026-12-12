@@ -1,0 +1,30 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_DB: research, POSTGRES_USER: research, POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U research" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PASSWORD: ci
+      GEMINI_API_KEY: test
+      TAVILY_API_KEY: test
+      API_KEY: ci-key
+      EMBEDDING_BACKEND: hash      # CI installs .[dev] without the embeddings extra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e ".[dev]"
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - run: psql postgresql://research:ci@localhost/research -f db/schema.sql
+      - run: ruff check .
+      - run: mypy agents graph tools schemas services
+      - run: pytest -q --cov=agents --cov=tools --cov=graph --cov-fail-under=80
+      - run: pip-audit

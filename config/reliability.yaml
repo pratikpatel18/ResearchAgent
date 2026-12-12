@@ -1,0 +1,13 @@
+# Source-reliability prior (AGENTS.md section 4). A documented heuristic; X4 in EXTENSIONS.md replaces it.
+internal: 0.9
+tld:                    # public-sector / education suffixes
+  gov: 0.8
+  edu: 0.8
+major_news:
+  score: 0.8
+  domains: [reuters.com, apnews.com, bbc.co.uk, bbc.com, ft.com, wsj.com, nytimes.com, bloomberg.com, theguardian.com]
+blogs_forums:
+  score: 0.5
+  domains: [medium.com, reddit.com, substack.com, quora.com, blogspot.com, wordpress.com]
+default: 0.6            # any other identified web source
+unknown: 0.4            # no usable domain (matches the sources.reliability_score DB default)

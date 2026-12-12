@@ -18,7 +18,8 @@
 | D-012 | 2026-12-12 | Persist SSE events in `run_events` | Accepted |
 | D-013 | 2026-12-12 | No direct page fetching in the MVP | Accepted |
 | D-014 | 2026-12-12 | Dashboard polls; SSE is for API clients | Accepted |
-| D-015 | _Phase 0_ | SDK structured-output and temperature support | **Open: record the answer** |
+| D-015 | 2026-12-12 | SDK structured-output and temperature support; provider switched to Gemini | Closed |
+| D-016 | 2026-12-12 | Golden draft-1 coverage is 0.667 by the template rule, not 0.60 | Accepted |
 
 ---
 
@@ -47,3 +48,5 @@
 **D-014 Dashboard polling.** *Context:* Streamlit handles SSE poorly. *Decision:* the dashboard polls `/trace?since_step` every 2 s; SSE stays for API clients. *Consequence:* SSE leaves the demo's critical path.
 
 **D-015 SDK capabilities (closed 2026-12-12).** Provider switched from Anthropic to **Gemini** (no Anthropic key available; `llm_client` hides the provider, P7). SDK: `google-genai`. Verified in Phase 0: JSON-schema structured output works (`response_mime_type="application/json"` + `response_schema`); `temperature=0` is accepted, so `LLM_SEND_TEMPERATURE=true`. Models usable by this key: `gemini-4-hydrogen` (main), `gemini-3.5-flash-lite` (fast). `gemini-2.5-*` return 404 for new users; `gemini-3.8-flash` gave a transient 503. Pin the SDK version after install. Docs elsewhere still say "Claude/anthropic"; read as "the configured LLM".
+
+**D-016 Golden coverage figure.** *Context:* WALKTHROUGH §8-9 quotes a draft-1 coverage ratio of 0.60, but REPORT_TEMPLATES' rule (sections present or listed + sub-queries with a statement, over required sections + sub-queries) gives 4/6 = 0.667 for that draft. *Decision:* keep the fixtures as written (`expected_critique_1.json` still says completeness 0.60, overall 0.710) and treat 0.60 as illustrative; the golden test asserts only `coverage < 1.0` for draft 1 and `== 1.0` for draft 2. *Consequence:* Phase 6 recomputes the ratio in code; if it uses the template rule, update `expected_critique_1.json` (completeness 0.667 -> overall 0.7168) and this record.
