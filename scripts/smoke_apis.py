@@ -13,7 +13,7 @@ env = dict(
 def check(name, fn):
     try:
         print(f"[ok]   {name}: {fn()}")
-    except Exception as e:  # smoke script: report any failure
+    except Exception as e:  # noqa: BLE001 - smoke script reports any failure
         print(f"[FAIL] {name}: {type(e).__name__}: {str(e)[:300]}")
 
 

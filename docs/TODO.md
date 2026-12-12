@@ -16,8 +16,8 @@
 
 | Phase | Name | Est. | Status |
 |---|---|---|---|
-| 0 | Setup | ½ d | ☐ |
-| 1 | Core foundations: config, logging, schemas, DB | 3 d | ☐ |
+| 0 | Setup | ½ d | ✅ |
+| 1 | Core foundations: config, logging, schemas, DB | 3 d | ✅ |
 | 2 | LLM client and tools | 4 d | ☐ |
 | 2.5 | **Spec sync** (apply docs v1.1 to code already written) | ½ d | ☐ |
 | 3 | BaseAgent + **Retrieval Agent** | 3 d | ☐ |
@@ -44,24 +44,24 @@
 ---
 
 ## Phase 0: Setup (½ day)
-- [ ] Create repo `multi-agent-research`; add `.gitignore`, `.gitattributes` (LF for scripts/Dockerfiles), `.dockerignore`, MIT license
-- [ ] Copy docs into `docs/`; create `.env.example`; `pyproject.toml` with ruff, mypy, pytest
-- [ ] Create the folder skeleton from [STRUCTURE.md](STRUCTURE.md)
-- [ ] Get Anthropic and Tavily keys; run one raw call to each from a scratch script
+- [x] Create repo `multi-agent-research`; add `.gitignore`, `.gitattributes` (LF for scripts/Dockerfiles), `.dockerignore`, MIT license
+- [x] Copy docs into `docs/`; create `.env.example`; `pyproject.toml` with ruff, mypy, pytest
+- [x] Create the folder skeleton from [STRUCTURE.md](STRUCTURE.md)
+- [x] Get Anthropic and Tavily keys; run one raw call to each from a scratch script
 - **Gate:** repo pushed; both APIs return a response; `pytest -q` runs (even with 0 tests)
 
 ## Phase 1: Core foundations (3 days)
-- [ ] `config.py` (Pydantic Settings, fail-fast on missing required vars)
-- [ ] `services/logging_setup.py` (JSON logs, `run_id` context, secret redaction)
-- [ ] `schemas/`: `Report`, `CitedStatement`, `ConflictNote`, `Claim`, `Evidence`, `FeedbackItem`, `CritiqueResult`, API models
-- [ ] `db/schema.sql` applied to local Postgres; `db/session.py`; first `trace_service` functions (create run, update status)
+- [x] `config.py` (Pydantic Settings, fail-fast on missing required vars)
+- [x] `services/logging_setup.py` (JSON logs, `run_id` context, secret redaction)
+- [x] `schemas/`: `Report`, `CitedStatement`, `ConflictNote`, `Claim`, `Evidence`, `FeedbackItem`, `CritiqueResult`, API models
+- [x] `db/schema.sql` applied to local Postgres; `db/session.py`; first `trace_service` functions (create run, update status)
 - **Tests to pass**
-  - [ ] Missing required env var → startup error naming the variable
-  - [ ] Statement without citations is invalid; bad citation format (`S3C2`) is invalid
-  - [ ] `ConflictNote` with < 2 positions is invalid; `FeedbackItem.instruction` < 15 chars invalid
-  - [ ] Valid `Report` round-trips JSON → model → JSON
-  - [ ] Logging: a fake API key never appears in captured output
-  - [ ] DB: insert run → read back; `chk_finished_has_outcome` constraint rejects a bad row
+  - [x] Missing required env var → startup error naming the variable
+  - [x] Statement without citations is invalid; bad citation format (`S3C2`) is invalid
+  - [x] `ConflictNote` with < 2 positions is invalid; `FeedbackItem.instruction` < 15 chars invalid
+  - [x] Valid `Report` round-trips JSON → model → JSON
+  - [x] Logging: a fake API key never appears in captured output
+  - [x] DB: insert run → read back; `chk_finished_has_outcome` constraint rejects a bad row
 - **Gate:** all tests green; schema applies cleanly on an empty database
 
 ## Phase 2: LLM client and tools (4 days)
