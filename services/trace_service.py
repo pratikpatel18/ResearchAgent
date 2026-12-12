@@ -187,3 +187,16 @@ async def insert_report_citation(s: AsyncSession, revision_id: uuid.UUID, sectio
         text("INSERT INTO report_citations (revision_id, section_key, statement_idx, claim_id, chunk_id) VALUES "
              "(:rv, :k, :i, :cl, :ch) ON CONFLICT DO NOTHING"),
         {"rv": revision_id, "k": section_key, "i": idx, "cl": claim_id, "ch": chunk_id})
+
+
+async def insert_critique(s: AsyncSession, run_id: uuid.UUID, revision_id: uuid.UUID, c: dict) -> None:
+    sc = c["scores"]
+    await s.execute(
+        text("INSERT INTO critiques (run_id, revision_id, iteration, score_factual_grounding, score_completeness, "
+             "score_source_coverage, score_confidence_calibration, score_clarity, overall_score, pass_threshold, "
+             "hard_gate_failures, passed, feedback, citation_check) VALUES (:r, :rv, :it, :g, :c, :s, :cc, :cl, :o, :t, "
+             "CAST(:hg AS jsonb), :p, CAST(:fb AS jsonb), CAST(:ck AS jsonb))"),
+        {"r": run_id, "rv": revision_id, "it": c["iteration"], "g": sc["factual_grounding"], "c": sc["completeness"],
+         "s": sc["source_coverage"], "cc": sc["confidence_calibration"], "cl": sc["clarity"], "o": c["overall_score"],
+         "t": c["pass_threshold"], "hg": json.dumps(c["hard_gate_failures"]), "p": c["passed"],
+         "fb": json.dumps(c["feedback"]), "ck": json.dumps(c["citation_check"], default=str)})

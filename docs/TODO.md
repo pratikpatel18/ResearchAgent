@@ -149,6 +149,7 @@ Apply the v1.1 doc changes ([CHANGELOG.md](CHANGELOG.md)) to what Phases 1–2 a
 ## Parked: open items from Phases 0-5 (decide later)
 Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 on both the main and fallback models), so live checks could not run.
 - [ ] **Live recheck of the majority rule (D-021).** Run `python -m scripts.live_phase4 "What are the EU AI Act obligations and effective dates for high-risk AI systems?" regulatory_summary`. Expect the Annex III 2 December 2027 claim (4 sources, one stale dissenter) to be `verified`, with the dissent in its rationale. The unit tests pass; this has not been seen live.
+- [ ] **Live Phase 6 gate.** Run `python -m scripts.live_phase6` (real Gemini critique of the clean golden draft and a deliberately broken one). Expect: clean draft passes with no gates; broken draft fails HG2, HG3 and HG6 with concrete feedback. Not yet run (quota).
 - [ ] **Set `PRICE_*` in `.env`** (input/output price per million tokens, main, fast and fallback models). Until then the cost guard never fires.
 - [ ] **Judge marks historical facts as contradicted** ("original date was August 2, 2026" came out `conflicting`). Maybe a prompt tweak.
 - [ ] **Compound claims get partial support** ("IPO on Sept 19 at $27 per share"). The extractor should split them into single facts.
@@ -158,21 +159,21 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [ ] **Quota/overload handling:** a 429 daily-quota error is retried and falls back like a 503, but both models share one key quota, so a quota run-out still fails the run. Decide on a clearer error message or a second key.
 - [ ] Remaining unchecked risks from the Phase 0-5 audit (CI never run, MiniLM-only-in-live, untuned clustering threshold, end-to-end integration in Phases 7-8).
 
-## Phase 6: Critique Agent (3 days)
-- [ ] `prompts/critique.md` (v1.0): rationale before scores, T=0
-- [ ] Deterministic pre-checks via `citation_checker` + `hard_gates()` (HG1–HG7), coverage ratio, regression check
-- [ ] LLM rubric with weights 0.35 / 0.25 / 0.20 / 0.10 / 0.10; overall score; pass rule
-- [ ] Feedback generator: `section_key`, `severity`, concrete `instruction`; deterministic findings auto-converted
-- [ ] Persist `critiques`
+## Phase 6: Critique Agent (3 days) ✅ (code and tests; live gate parked)
+- [x] `prompts/critique.md` (v1.0): rationale before scores, T=0
+- [x] Deterministic pre-checks via `citation_checker` + `hard_gates()` (HG1–HG7), coverage ratio, regression check
+- [x] LLM rubric with weights 0.35 / 0.25 / 0.20 / 0.10 / 0.10; overall score; pass rule
+- [x] Feedback generator: `section_key`, `severity`, concrete `instruction`; deterministic findings auto-converted
+- [x] Persist `critiques`
 - **Tests to pass** (`test_critique_agent.py`, `test_hard_gates.py`)
-  - [ ] HG1 triggers on an uncited sentence; HG2 on `[S99-C1]`; HG3 on a hidden conflict; HG4 on schema failure; HG5 on unsupported-claim leakage (incl. a paraphrase); HG6 on a citation outside the claim's evidence; HG7 on a wrong label; each clears independently
-  - [ ] A high LLM score **cannot** override a failed gate (`passed=False`)
-  - [ ] Score at threshold with no gates → `passed=True`
-  - [ ] Overall score equals the weighted sum of dimension scores
-  - [ ] Feedback validates; vague feedback rejected and regenerated; deterministic findings appear as feedback items
-  - [ ] Judge JSON repair works; the critique prompt demands a rationale before the scores (no temperature override is sent, see AGENTS.md)
-  - [ ] Critique row persisted with gate list and feedback
-- **Gate:** all tests green; critique of a deliberately broken draft (remove two citations) fails with correct gates and useful feedback
+  - [x] HG1 triggers on an uncited sentence; HG2 on `[S99-C1]`; HG3 on a hidden conflict; HG4 on schema failure; HG5 on unsupported-claim leakage (incl. a paraphrase); HG6 on a citation outside the claim's evidence; HG7 on a wrong label; each clears independently
+  - [x] A high LLM score **cannot** override a failed gate (`passed=False`)
+  - [x] Score at threshold with no gates → `passed=True`
+  - [x] Overall score equals the weighted sum of dimension scores
+  - [x] Feedback validates; vague feedback rejected and regenerated; deterministic findings appear as feedback items
+  - [x] Judge JSON repair works; the critique prompt demands a rationale before the scores (no temperature override is sent, see AGENTS.md)
+  - [x] Critique row persisted with gate list and feedback
+- **Gate:** all tests green; critique of a deliberately broken draft (remove two citations) fails with correct gates and useful feedback. *Tests green and the broken-draft case passes with the scripted LLM; the real-Gemini run (`python -m scripts.live_phase6`) is parked below.*
 
 ## Phase 7: Agent integration and hardening (2 days)
 - [ ] `scripts/chain_agents.py`: run Retrieval → Verification → Synthesis → Critique **manually, without the graph**, on fixtures
