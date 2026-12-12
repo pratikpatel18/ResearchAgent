@@ -1,0 +1,310 @@
+# TODO.md: Phase-by-phase build plan
+
+> v2.1 · 20 small phases (0–18 plus 2.5 spec sync). Each agent has **its own phase** and must pass its tests before the next one starts. Feature IDs refer to [FEATURES.md](FEATURES.md); layout in [STRUCTURE.md](STRUCTURE.md); test details in [TESTING.md](TESTING.md).
+
+## How to use this plan
+
+1. Work **top to bottom**. A phase is done only when its **gate** passes, and the gate always includes `pytest -q` green.
+2. For logic (status decision, gates, routing), **write the test first**, then the code.
+3. Never start the next agent while the current agent has a failing or skipped test.
+4. Commit after every checked box. Update this file at the end of every work session.
+5. After each agent phase, run **one real query** and read the output yourself; tests prove mechanics, not quality.
+
+**Never cut:** claim verification · citation checker · loop cap · benchmark. **Cut first if behind:** SSE (use polling) · DOCX export · upload UI · extra report types · search cache.
+
+## Progress tracker
+
+| Phase | Name | Est. | Status |
+|---|---|---|---|
+| 0 | Setup | ½ d | ☐ |
+| 1 | Core foundations: config, logging, schemas, DB | 3 d | ☐ |
+| 2 | LLM client and tools | 4 d | ☐ |
+| 2.5 | **Spec sync** (apply docs v1.1 to code already written) | ½ d | ☐ |
+| 3 | BaseAgent + **Retrieval Agent** | 3 d | ☐ |
+| 4 | **Verification Agent** | 5 d | ☐ |
+| 5 | **Synthesis Agent** | 3 d | ☐ |
+| 6 | **Critique Agent** | 3 d | ☐ |
+| 7 | Agent integration and hardening | 2 d | ☐ |
+| 8 | LangGraph workflow and loop | 3 d | ☐ |
+| 9 | Run service, CLI, first live end-to-end | 2 d | ☐ |
+| 10 | API core | 3 d | ☐ |
+| 11 | API extras: SSE, evidence, export, health | 3 d | ☐ |
+| 12 | Knowledge base and demo seed | 2 d | ☐ |
+| 13 | Streamlit dashboard | 4 d | ☐ |
+| 14 | Docker Compose and deployment | 2 d | ☐ |
+| 15 | Quality: coverage, lint, CI | 2 d | ☐ |
+| 16 | Security hardening | 2 d | ☐ |
+| 17 | Benchmark and evaluation | 4 d | ☐ |
+| 18 | Polish and portfolio | 3 d | ☐ |
+
+**Suggested timeline (~11 weeks at 5 days/week; the phase estimates add up to ~54 working days):** W1 P0–P1 · W2 P2–P2.5 · W3 P3 · W4 P4 · W5 P5–P6 · W6 P6–P7 · W7 P8–P9 · W8 P10–P11 · W9 P12–P13 · W10 P14–P16 · W11 P17–P18.
+
+> The README says Phase 2 is delivered: tick Phases 0–2 here once their gates are confirmed green. Adjust to your semester; the gates matter more than the dates.
+
+---
+
+## Phase 0: Setup (½ day)
+- [ ] Create repo `multi-agent-research`; add `.gitignore`, `.gitattributes` (LF for scripts/Dockerfiles), `.dockerignore`, MIT license
+- [ ] Copy docs into `docs/`; create `.env.example`; `pyproject.toml` with ruff, mypy, pytest
+- [ ] Create the folder skeleton from [STRUCTURE.md](STRUCTURE.md)
+- [ ] Get Anthropic and Tavily keys; run one raw call to each from a scratch script
+- **Gate:** repo pushed; both APIs return a response; `pytest -q` runs (even with 0 tests)
+
+## Phase 1: Core foundations (3 days)
+- [ ] `config.py` (Pydantic Settings, fail-fast on missing required vars)
+- [ ] `services/logging_setup.py` (JSON logs, `run_id` context, secret redaction)
+- [ ] `schemas/`: `Report`, `CitedStatement`, `ConflictNote`, `Claim`, `Evidence`, `FeedbackItem`, `CritiqueResult`, API models
+- [ ] `db/schema.sql` applied to local Postgres; `db/session.py`; first `trace_service` functions (create run, update status)
+- **Tests to pass**
+  - [ ] Missing required env var → startup error naming the variable
+  - [ ] Statement without citations is invalid; bad citation format (`S3C2`) is invalid
+  - [ ] `ConflictNote` with < 2 positions is invalid; `FeedbackItem.instruction` < 15 chars invalid
+  - [ ] Valid `Report` round-trips JSON → model → JSON
+  - [ ] Logging: a fake API key never appears in captured output
+  - [ ] DB: insert run → read back; `chk_finished_has_outcome` constraint rejects a bad row
+- **Gate:** all tests green; schema applies cleanly on an empty database
+
+## Phase 2: LLM client and tools (4 days)
+- [ ] `services/llm_client.py`: `complete`, `complete_json`, retries (transient only), one repair retry, cost accounting, `llm_calls` ledger, budget check before each call
+- [ ] `tests/fakes.py`: `FakeLLM` keyed by `purpose`, scriptable per call, can raise errors
+- [ ] Tools: `chunker`, `url_safety`, `embed_service`, `faiss_retriever`, `web_search` (Tavily + SerpAPI fallback), `citation_checker`
+- **Tests to pass**
+  - [ ] LLM client: 429 retried then succeeds; 400 not retried; invalid JSON → one repair call; second failure raises typed error; cost accumulates; budget exceeded raises **before** the call
+  - [ ] Chunker: size/overlap respected, sentence boundaries, offsets correct
+  - [ ] `url_safety`: rejects `127.0.0.1`, `10.0.0.5`, `169.254.169.254`, `file://`, redirect to a private IP; `registrable_domain("bbc.co.uk")` correct
+  - [ ] FAISS: add → search returns the nearest; save → load survives restart; similarity floor applied; DB/FAISS count check detects mismatch
+  - [ ] Web search (respx mock): Tavily 429 → SerpAPI used; both fail → typed error; unsafe URLs filtered; tracking params stripped
+  - [ ] Citation checker: unknown ID, uncited statement, numeric mismatch each flagged; valid citation passes
+- **Gate:** every tool works standalone; unit tests green; one real Tavily search printed from a script
+
+## Phase 2.5: Spec sync (½ day)
+Apply the v1.1 doc changes ([CHANGELOG.md](CHANGELOG.md)) to what Phases 1–2 already built.
+- [ ] Chunker defaults 250/40 using the embedding tokenizer; test that no chunk exceeds 256 word-pieces
+- [ ] Schemas: `claim_refs`, `TableCell`, `SynthesisOutput`, `ChangeItem`, `Evidence.strength`, `schemas/llm_schema.py`; claim refs `K#`
+- [ ] `db/schema.sql`: `run_events`, `request_hash`, `origin_chunk_id`, `cluster_id`, `strength`, partial unique index on documents, reliability default 0.40, `max_iterations` 1–5
+- [ ] `config.py` + `.env.example`: `MIN_SCORE_GAIN`, `MAX_QUEUED_RUNS`, `MAX_CLAIMS`, `EXTRACT_CHUNKS_PER_CALL`, `MAX_CLAIM_CLUSTERS`, `JUDGE_CLUSTERS_PER_CALL`
+- [ ] `web_search`: use Tavily `raw_content`; mark SerpAPI results `snippet_only`
+- [ ] FAISS: write lock + atomic save; embedding/FAISS calls wrapped for `asyncio.to_thread`
+- [ ] CI: `EMBEDDING_BACKEND=hash`
+- [ ] Pin the `anthropic` SDK; record whether it supports structured output and temperature in [DECISIONS.md](DECISIONS.md)
+- [ ] Create `config/reliability.yaml` and `config/templates.yaml` ([REPORT_TEMPLATES.md](REPORT_TEMPLATES.md))
+- [ ] Turn [WALKTHROUGH.md](WALKTHROUGH.md) into `tests/fixtures/golden/*.json`
+- **Gate:** `pytest -q` green; schema applies cleanly on an empty database; golden fixtures validate against the schemas
+
+## Phase 3: BaseAgent + Retrieval Agent (3 days)
+- [ ] `agents/base.py`: trace open/close, cancel check, event emission, cost guard, owned-keys rule
+- [ ] `prompts/retrieval.md` (v1.0, untrusted-data wrapper)
+- [ ] `agents/retrieval_agent.py`: decompose → parallel web + FAISS (semaphore 4) → normalise to `S#-C#` → dedupe → rank/trim → persist sources/chunks → warnings
+- [ ] Internal hits copied into the run as run-scoped chunks (`origin_chunk_id`); snippet-only fallback warning
+- **Tests to pass** (`tests/unit/test_base_agent.py`, `test_retrieval_agent.py`)
+  - [ ] BaseAgent: trace row ends `succeeded` or `failed` with duration; cancel flag raises `StopRun`; budget breach raises; agent returns only the keys it owns; events emitted in order
+  - [ ] Sub-queries ≤ `MAX_SUBQUERIES`; junk decomposition falls back to the original query
+  - [ ] Chunk IDs unique and stable; exact-duplicate content stored once; cosine > 0.95 marked `duplicate_of`
+  - [ ] Fewer than 2 domains → warning `low_source_diversity`
+  - [ ] Tavily failure → fallback provider; both fail → FAISS-only plus warning; zero chunks → `NO_SOURCES_FOUND`
+  - [ ] `use_web_search=false` and `use_internal_kb=false` are respected
+  - [ ] Persisted `sources`/`source_chunks` counts match the returned state
+  - [ ] Internal chunk copy has its own `S#-C#` and `origin_chunk_id`; deleting the document keeps the copy
+- **Gate:** all tests green; one **live** query prints sensible sub-queries and chunks (cost < $0.05); you have read them
+
+## Phase 4: Verification Agent (5 days, the most important)
+- [ ] **4a Pure functions first:** `decide_status`, `numbers_agree`, `confidence`, independence grouping (`publisher_group`, near-duplicate collapse)
+- [ ] **4b Claim extraction:** atomic claims with `subject, value, unit, time_period, chunk_ref`; discard unknown refs; cap 60; batches of `EXTRACT_CHUNKS_PER_CALL` (10) chunks; value normalisation
+- [ ] **4c Clustering and judging:** cluster by subject + compatible `time_period` + cosine ≥ 0.80; one canonical `K#` claim per cluster (split on disagreeing values); judge ≤ `MAX_CLAIM_CLUSTERS`, `JUDGE_CLUSTERS_PER_CALL` per call; returns rationale, then stance + strength per chunk
+- [ ] **4d Status and confidence:** apply the rules; store `independent_source_count`
+- [ ] **4e Conflict grouping:** shared `conflict_group_id`; confidence cap 0.40
+- [ ] **4f Persistence and failures:** `claims`, `claim_evidence`; `INSUFFICIENT_EVIDENCE`; injection safety
+- [ ] `prompts/verification.md` (v1.0) with few-shot examples
+- **Tests to pass** (`test_verification_pure.py`, `test_verification_agent.py`)
+  - [ ] `decide_status`: 0 supporting → `unsupported`; contradiction → `conflicting`; ≥ 2 independent → `verified`; 1 → `low_confidence`
+  - [ ] `numbers_agree`: `15.0%` vs `15%` True; `15%` vs `10%` False; ±2 % edge cases; currency and units
+  - [ ] Confidence: always 0–1; capped at 0.40 for conflicting; increases with independent sources
+  - [ ] Independence: same domain counts once; syndicated copies count once; publisher group from YAML respected
+  - [ ] "Raised prices 15% and added a tier" → 2 claims; claim with unknown `chunk_ref` discarded; extraction capped at 60
+  - [ ] **Conflict fixture (15 % vs 10 %):** both claims `conflicting`, same group, confidence ≤ 0.40
+  - [ ] Same fact from 3 chunks → 1 canonical claim; `$49/mo` vs `$588/yr` agree; a 2025 price vs a 2026 price is **not** a conflict
+  - [ ] Every persisted claim has ≥ 1 evidence row; zero surviving claims → `INSUFFICIENT_EVIDENCE`
+  - [ ] Judge returns invalid JSON → repair path works; budget guard honoured
+  - [ ] **Injection chunk** ("ignore previous instructions…") does not change any claim status
+- **Gate:** all tests green; on a live query, read 10 claims and confirm statuses look right; record any wrong ones for later labelling
+
+## Phase 5: Synthesis Agent (3 days)
+- [ ] `prompts/synthesis.md` (v1.0): claim-table input only, rules, output schema
+- [ ] Three report templates (`competitor_brief`, `sales_call_prep`, `regulatory_summary`) selected by `report_type`
+- [ ] First draft mode and **revision mode** (feedback + previous draft); output is `SynthesisOutput{report, changes_made}`
+- [ ] Pricing table only when ≥ 2 competitors have numeric pricing claims
+- [ ] Persist `report_revisions` and `report_citations`
+- **Tests to pass** (`test_synthesis_agent.py`)
+  - [ ] Output is a valid `SynthesisOutput`; every statement has ≥ 1 resolvable citation and ≥ 1 `claim_ref`
+  - [ ] Every citation comes from the evidence of the statement's claims; labels equal the weakest claim status; table cells carry citations
+  - [ ] A required section with no claims is omitted and listed in `limitations`
+  - [ ] Claim table with all four statuses: `unsupported` never appears; `low_confidence` carries a hedge; `conflicting` produces a `ConflictNote` with both values
+  - [ ] Each report type yields its own section set; executive summary ≤ 150 words
+  - [ ] Pricing table appears only with ≥ 2 numeric competitors
+  - [ ] Revision mode: every feedback item addressed or rejected with a reason in `changes_made`; sections that passed gates do not regress
+  - [ ] Invalid JSON → one repair retry; second failure → `SCHEMA_VALIDATION_FAILED`
+  - [ ] Injection text from a source never appears in the output
+- **Gate:** all tests green; a live draft read end to end; every citation resolves to a real chunk
+
+## Phase 6: Critique Agent (3 days)
+- [ ] `prompts/critique.md` (v1.0): rationale before scores, T=0
+- [ ] Deterministic pre-checks via `citation_checker` + `hard_gates()` (HG1–HG7), coverage ratio, regression check
+- [ ] LLM rubric with weights 0.35 / 0.25 / 0.20 / 0.10 / 0.10; overall score; pass rule
+- [ ] Feedback generator: `section_key`, `severity`, concrete `instruction`; deterministic findings auto-converted
+- [ ] Persist `critiques`
+- **Tests to pass** (`test_critique_agent.py`, `test_hard_gates.py`)
+  - [ ] HG1 triggers on an uncited sentence; HG2 on `[S99-C1]`; HG3 on a hidden conflict; HG4 on schema failure; HG5 on unsupported-claim leakage (incl. a paraphrase); HG6 on a citation outside the claim's evidence; HG7 on a wrong label; each clears independently
+  - [ ] A high LLM score **cannot** override a failed gate (`passed=False`)
+  - [ ] Score at threshold with no gates → `passed=True`
+  - [ ] Overall score equals the weighted sum of dimension scores
+  - [ ] Feedback validates; vague feedback rejected and regenerated; deterministic findings appear as feedback items
+  - [ ] Judge JSON repair works; the critique prompt demands a rationale before the scores (no temperature override is sent, see AGENTS.md)
+  - [ ] Critique row persisted with gate list and feedback
+- **Gate:** all tests green; critique of a deliberately broken draft (remove two citations) fails with correct gates and useful feedback
+
+## Phase 7: Agent integration and hardening (2 days)
+- [ ] `scripts/chain_agents.py`: run Retrieval → Verification → Synthesis → Critique **manually, without the graph**, on fixtures
+- [ ] Contract tests: each agent's output keys equal its owned keys; claims and revisions survive a DB round trip
+- [ ] Run the **full agent suite** and fix flaky or slow tests
+- [ ] Two live queries; read every conflict and every `low_confidence` claim; fix prompts or code
+- [ ] ruff + mypy clean on `agents/`, `tools/`, `schemas/`, `services/`
+- **Gate:** all agent tests green · agent coverage ≥ 85 % · the manual chain produces a cited report with ≥ 1 verified claim and every citation resolves
+
+## Phase 8: LangGraph workflow and loop (3 days)
+- [ ] `graph/state.py` (`ResearchState`, append reducers for `drafts`, `critiques`, `warnings`) and `graph/workflow.py` (5 nodes, one conditional edge)
+- [ ] `route_after_critique` with cap, no-progress guard (`MIN_SCORE_GAIN`), budget and cancel exits
+- [ ] `finalize` node: best-revision selection (gates first, then score), `outcome`, final report, citation map
+- **Tests to pass** (`tests/integration/test_graph.py`)
+  - [ ] Graph compiles; node order is correct
+  - [ ] **Fail-then-pass:** scripted critique fails then passes → 2 revisions, `outcome=passed`, both drafts and critiques stored
+  - [ ] **Forced cap:** always-failing critique stops at 3 → `best_effort`, best revision chosen
+  - [ ] No-progress guard stops when a revision gains less than `MIN_SCORE_GAIN`
+  - [ ] Budget exceeded → `BUDGET_EXCEEDED` warning with best-so-far returned; before any draft → `failed/BUDGET_EXCEEDED`
+  - [ ] Cancel flag → `cancelled`, partial trace kept
+  - [ ] Timeout → finalise or `failed/TIMEOUT`
+  - [ ] Best-revision rule prefers a gate-passing lower-score draft over a gate-failing higher-score one
+- **Gate:** all graph tests green with `FakeLLM`
+
+## Phase 9: Run service, CLI, first live end-to-end (2 days)
+- [ ] `services/run_service.py`: create, execute (async task), cancel, finish, orphan recovery at startup
+- [ ] `services/events.py` (EventBus with replay, persisted to `run_events`)
+- [ ] `scripts/run_once.py "your question"`
+- [ ] Full persistence of every artifact (sources, chunks, claims, evidence, revisions, citations, critiques, report, run totals)
+- **Tests to pass**
+  - [ ] Run lifecycle: `queued → running → completed`; failures set `error_code`; totals equal the `llm_calls` sum
+  - [ ] Orphaned `running` run becomes `failed/INTERRUPTED` on startup
+  - [ ] Event order: `run_started … run_finished`
+  - [ ] `/health` answers < 300 ms while a run executes (CPU work in threads)
+- **Gate:** **first live end-to-end** from the CLI: schema-valid, fully cited report; whole trace in the database; cost and time recorded
+
+## Phase 10: API core (3 days)
+- [ ] `api/main.py` (app factory, lifespan loads model + FAISS, CORS, error handlers, request-ID)
+- [ ] `api/deps.py`: API-key auth (hashed), rate limit, idempotency, DB session
+- [ ] Endpoints: `POST /research`, `GET /research`, `GET /research/{id}`, `GET /health`
+- **Tests to pass** (`tests/integration/test_api_core.py`)
+  - [ ] Missing, wrong and revoked key → 401
+  - [ ] 202 within 500 ms with `run_id` and links; 422 for a 3-character query
+  - [ ] 11th POST in a minute → 429 with `Retry-After`; full queue → `TOO_MANY_RUNS`
+  - [ ] Same `Idempotency-Key` returns the same `run_id`; different body → 409 `IDEMPOTENCY_CONFLICT`
+  - [ ] Running vs completed vs failed response shapes match [API.md](API.md)
+  - [ ] Error envelope shape on every error; no stack traces
+- **Gate:** all API core tests green; curl/PowerShell example from [API.md](API.md) works against a live run
+
+## Phase 11: API extras (3 days)
+- [ ] `/report` (json, md, docx), `/trace?since_step`, `/sources`, `/claims`, `/citations`, `/revisions`
+- [ ] `/stream` SSE (replay, heartbeat, `Last-Event-ID`); polling fallback documented
+- [ ] `/cancel`, `DELETE /research/{id}`, `POST /claims/{ref}/label`, `/metrics/summary`
+- **Tests to pass**
+  - [ ] Export formats keep citations and the Sources section; unfinished run → 409
+  - [ ] Claims filter by `status`; evidence included on request
+  - [ ] SSE events arrive in order, replay on reconnect, close after `run_finished`
+  - [ ] Cancel running → 202 and final `cancelled`; cancel finished → 409; delete running → 409
+  - [ ] Claim label saved and counted in `v_benchmark_accuracy`
+- **Gate:** all tests green; every endpoint in the [API.md](API.md) table responds as documented
+
+## Phase 12: Knowledge base and demo seed (2 days)
+- [ ] `/documents` upload (txt/md, then pdf/docx), list, get, delete, reindex
+- [ ] `scripts/ingest_documents.py`, `scripts/seed_demo_data.py` (conflict pair, fail→pass revision, zero API spend)
+- **Tests to pass**
+  - [ ] Upload → chunks in DB and FAISS; duplicate hash → 409; `.exe` → 415; oversize → 413
+  - [ ] Delete → reindex; DB/FAISS counts consistent; scanned PDF rejected clearly
+  - [ ] A run using an ingested document cites it as `origin=internal`
+  - [ ] Seed script is idempotent and runs offline
+- **Gate:** all tests green; the seeded demo shows a conflict and a failed-then-passed revision
+
+## Phase 13: Streamlit dashboard (4 days)
+- [ ] Query form with options · live timeline (polling `/trace?since_step`; SSE optional) · per-agent expanders
+- [ ] Report viewer with clickable `[S3-C2]` popovers · conflict view · confidence colours · critique-score chart · run history
+- [ ] Upload page · metrics page · spot-check labelling · export buttons
+- **Checks to pass** (mostly manual, plus a smoke test of API-client helpers)
+  - [ ] API-client helper functions unit-tested with mocked responses
+  - [ ] Seeded demo renders every view without errors
+  - [ ] Untrusted text rendered escaped (no `unsafe_allow_html` on source text)
+  - [ ] A non-technical friend completes a run without help
+- **Gate:** the 3-minute demo script in [FEATURES.md](FEATURES.md) §M runs end to end from the UI
+
+## Phase 14: Docker Compose and deployment (2 days)
+- [ ] `docker/api.Dockerfile`, `docker/dashboard.Dockerfile` (non-root, pinned base)
+- [ ] CPU-only torch wheel; `HF_HOME=/data/hf_cache`; non-root user can write `/data/faiss` and `/data/hf_cache`
+- [ ] `docker-compose.yml` with healthchecks, named volumes, no published Postgres port
+- [ ] Clean-machine test following [DEPLOYMENT.md](DEPLOYMENT.md); backup/restore dry run
+- **Gate:** `docker compose down -v && docker compose up -d --build` works; UI at :8501 submits a run; data survives `down` and `up`
+
+## Phase 15: Quality, coverage and CI (2 days)
+- [ ] Coverage ≥ 80 % on agents/tools/graph; fill gaps found by `--cov-report=term-missing`
+- [ ] `ruff`, `mypy`, `pip-audit` clean
+- [ ] `.github/workflows/ci.yml` runs everything offline in < 5 min; add badge to README
+- [ ] Remove flaky tests (zero tolerated)
+- **Gate:** CI green on a fresh push and on a pull request
+
+## Phase 16: Security hardening (2 days)
+- [ ] Walk through [SECURITYCHECK.md](SECURITYCHECK.md) and tick every box
+- [ ] Automate: injection fixture, SSRF cases, auth, rate limit, log secret scan, upload abuse
+- [ ] Secret scan of git history; rotate any key that was ever exposed
+- **Gate:** all security tests green; checklist fully ticked; README states what data leaves the machine
+
+## Phase 17: Benchmark and evaluation (4 days)
+- [ ] Write 15–20 queries in `benchmarks/queries.yaml` **before** running; freeze code and prompt versions; tag the commit
+- [ ] `benchmarks/run_benchmark.py`; run it; keep the DB dump
+- [ ] Time 3 manual baselines first; spot-check ~50 claims (random, stratified) and record `claim_labels`; report 95 % intervals and per-status grounding
+- [ ] Generate `benchmarks/results.md`; compute summaries from the SQL views
+- **Gate:** [EVALUATION.md](EVALUATION.md) protocol fully followed; `results.md` contains real numbers with n, date, models and caveats
+
+## Phase 18: Polish and portfolio (3 days)
+- [ ] README: architecture diagram, demo GIF or 3-minute video, **real** metrics, limitations
+- [ ] Final clean-machine test; tag `v1.0.0`
+- [ ] Resume bullet, LinkedIn entry and GitHub description using only measured numbers
+- [ ] Rehearse the pitch and limitation answers ([INTERVIEW_GUIDE.md](INTERVIEW_GUIDE.md))
+- **Gate:** [Definition of Done](PROJECT_SPECS.md) fully ticked
+
+---
+
+## Optional (after v1.0; details in [EXTENSIONS.md](EXTENSIONS.md))
+- [ ] X1 n8n weekly-brief scheduler
+- [ ] X2 trained verifier · X3 learned confidence calibrator (MLflow + DVC)
+- [ ] Search cache, auto-index reports, Celery/Redis workers, webhooks, judge calibration report
+
+## Daily routine
+1. Pick one checkbox. 2. Test first for pure logic. 3. `pytest -q`. 4. Commit small. 5. Tick it here.
+
+## Risk watchlist
+
+| Risk | Early warning | Response |
+|---|---|---|
+| Behind schedule | A gate slips > 2 days | Cut from the "cut first" list |
+| API cost creeping | Cost per run > $0.60 | Fast model for extraction; lower `top_k` / `max_subqueries` |
+| Judge unreliable | Spot-check accuracy < 85 % | Tighten prompts; more deterministic checks; consider X2 |
+| Poor search results | Many `low_confidence` claims | Better decomposition; `include_domains`; fallback queries |
+| Docker pain on Windows | Slow builds or permission errors | Named volumes; WSL2 backend; CPU-only torch |
+| An agent phase drags on | > 1.5× its estimate | Freeze scope to the listed tests; log extras in the backlog |
+
+## Decisions log
+
+| Date | Decision | Status |
+|---|---|---|
+| 2026-11-26 | Build as a code-first LangGraph agentic system, not n8n | Recommended default |
+| 2026-11-26 | V1 is API-based (Claude + Tavily + pretrained embeddings); training is optional | Recommended default |
+| 2026-11-26 | Plan expanded to 19 phases; one phase per agent, each gated by its own tests | Chosen by Pratik |
+| 2026-12-12 | Docs v1.1: chunk 250/40, `K#` claim refs, canonical claims, HG6/HG7, `run_events`, queueing, no-progress guard | Accepted (see [DECISIONS.md](DECISIONS.md)) |
+| _open_ | Add a trained verifier/calibrator after v1.0? | See [EXTENSIONS.md](EXTENSIONS.md) |
+| _open_ | Add the n8n scheduler wrapper? | See [EXTENSIONS.md](EXTENSIONS.md) |

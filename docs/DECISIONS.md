@@ -1,0 +1,49 @@
+# DECISIONS.md: Design decision records
+
+> v1.1 · One short record per decision: context → decision → consequence. Add a record whenever you change something that another doc depends on. Interview answers to "why did you…?" come from here.
+
+| ID | Date | Title | Status |
+|---|---|---|---|
+| D-001 | 2026-11-26 | Code-first LangGraph system, not n8n | Accepted |
+| D-002 | 2026-11-26 | V1 uses APIs + pretrained embeddings; training optional | Accepted |
+| D-003 | 2026-12-12 | Chunk size 250/40 to fit the embedding model | Accepted |
+| D-004 | 2026-12-12 | Internal chunks copied into each run | Accepted |
+| D-005 | 2026-12-12 | Different time periods are not conflicts | Accepted |
+| D-006 | 2026-12-12 | One canonical claim per cluster; `K#` refs | Accepted |
+| D-007 | 2026-12-12 | Batched judging and a cluster cap | Accepted |
+| D-008 | 2026-12-12 | Gates HG6 (provenance) and HG7 (calibration); paraphrase-aware HG5 | Accepted |
+| D-009 | 2026-12-12 | No-progress guard replaces the 3-score oscillation guard | Accepted |
+| D-010 | 2026-12-12 | Queue runs up to a limit, then 429 | Accepted |
+| D-011 | 2026-12-12 | CPU work off the event loop; async DB | Accepted |
+| D-012 | 2026-12-12 | Persist SSE events in `run_events` | Accepted |
+| D-013 | 2026-12-12 | No direct page fetching in the MVP | Accepted |
+| D-014 | 2026-12-12 | Dashboard polls; SSE is for API clients | Accepted |
+| D-015 | _Phase 0_ | SDK structured-output and temperature support | **Open: record the answer** |
+
+---
+
+**D-003 Chunk size.** *Context:* `all-MiniLM-L6-v2` truncates input at 256 word-pieces; 500-token chunks were only half embedded, weakening retrieval, dedupe, clustering and the citation support test. *Decision:* 250-token chunks, 40 overlap, counted with the embedding tokenizer. *Consequence:* about twice as many chunks; extraction batches grow to 10 chunks per call. Alternative kept in reserve: a 512-token model such as `bge-small-en-v1.5` (also 384-d).
+
+**D-004 Internal chunk copies.** *Context:* persistent internal chunks had no `chunk_ref`, so they could not be cited; deleting a document would also erase old reports' evidence. *Decision:* each run copies retrieved internal chunks as run-scoped rows with `origin_chunk_id`. *Consequence:* a little duplicated text; full audit trail kept.
+
+**D-005 Time periods.** *Context:* the flagship query is about price *changes*; "$49 in 2025" vs "$59 in 2026" would have been flagged as a conflict. *Decision:* clusters are split by explicit period; a missing period counts as compatible. *Consequence:* changes over time are reported as changes; a few false conflicts remain when periods are missing, which is the safer error.
+
+**D-006 Canonical claims.** *Context:* the same fact extracted from several chunks gave duplicate rows. *Decision:* one canonical claim per cluster, split when values disagree; claim refs use `K#` to avoid confusion with `S#-C#`. *Consequence:* a cleaner claim table and simpler gates.
+
+**D-007 Batched judging.** *Context:* one judge call per cluster could reach 60 calls, far above the 10–25 estimate and the cost target. *Decision:* 5 clusters per judge call, at most 25 clusters per run (warning `claims_truncated`). *Consequence:* about 10–20 calls per typical run.
+
+**D-008 Extra gates.** *Context:* synthesis could cite a real but irrelevant chunk and pass HG2; labels could disagree with claim status; HG5 used exact text matching. *Decision:* HG6 (citations ⊆ the claim's supporting evidence), HG7 (label = weakest claim status), HG5 by `claim_refs` plus cosine ≥ 0.85. HG1 now targets free-text fields, since the schema already forces statement citations. *Consequence:* stronger guarantees, all still deterministic.
+
+**D-009 No-progress guard.** *Context:* the guard needed 3 non-improving scores, so at the default cap of 3 it could never fire before the cap. *Decision:* stop when a revision gains less than `MIN_SCORE_GAIN` (0.01). *Consequence:* saves a wasted third iteration.
+
+**D-010 Queueing.** *Context:* the API docs both queued runs and rejected them at the concurrency cap. *Decision:* up to `MAX_CONCURRENT_RUNS` running and `MAX_QUEUED_RUNS` queued; beyond that `429 TOO_MANY_RUNS`.
+
+**D-011 Event loop.** *Context:* embeddings and FAISS are CPU-bound and synchronous; in-process runs would stall SSE and `/health`. *Decision:* `asyncio.to_thread` for CPU work, SQLAlchemy async + asyncpg, one Uvicorn worker. *Consequence:* the API stays responsive during runs.
+
+**D-012 Persisted events.** *Context:* `Last-Event-ID` needs stable ids that survive a restart. *Decision:* store events in `run_events` with a per-run `seq`.
+
+**D-013 No direct fetching.** *Context:* fetching pages adds SSRF risk and work. *Decision:* use Tavily `raw_content`; SerpAPI fallback is snippet-only with a warning. *Consequence:* thinner evidence during fallback, documented as a limitation; a fetcher is a V1.5 option.
+
+**D-014 Dashboard polling.** *Context:* Streamlit handles SSE poorly. *Decision:* the dashboard polls `/trace?since_step` every 2 s; SSE stays for API clients. *Consequence:* SSE leaves the demo's critical path.
+
+**D-015 SDK capabilities (closed 2026-12-12).** Provider switched from Anthropic to **Gemini** (no Anthropic key available; `llm_client` hides the provider, P7). SDK: `google-genai`. Verified in Phase 0: JSON-schema structured output works (`response_mime_type="application/json"` + `response_schema`); `temperature=0` is accepted, so `LLM_SEND_TEMPERATURE=true`. Models usable by this key: `gemini-4-hydrogen` (main), `gemini-3.5-flash-lite` (fast). `gemini-2.5-*` return 404 for new users; `gemini-3.8-flash` gave a transient 503. Pin the SDK version after install. Docs elsewhere still say "Claude/anthropic"; read as "the configured LLM".
