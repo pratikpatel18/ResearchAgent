@@ -224,6 +224,13 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [ ] **Intermittent `JudgeOutput` schema failure on Groq** (one run in three); error now includes the start of the model output for diagnosis. JSON mode guarantees JSON, not the schema; consider strict `json_schema` on models that support it.
 - [ ] **Quality on gpt-oss/qwen not hand-checked:** Groq run's conflicting claims (e.g. "Coda free plan costs $0" conflicting; Notion Plus $12 month-to-month conflicting) need reading; `PRICE_*` unset; `live` suite not rerun on Groq.
 
+## PENDING: live verification of Phases 0-9 (kept open on purpose; blocked by Groq free-tier daily token cap, 200k/model/day)
+- [ ] **`pytest -m live` (35 tests, Groq only).** Last state: 4 passed, 8 failed, 2 skipped, 21 never ran. `test_the_loop_stops_at_the_cap_with_best_effort_and_keeps_every_revision` failed three times (10-minute run timeout, then judge schema errors, then the daily token cap); the JSON-unwrapping fix is committed but the test has not passed since. The other seven failures likely share the same cause (full runs not completing); not confirmed.
+- [ ] Never run live since the latest changes: majority-rule recheck (AI Act query), `scripts/live_injection.py`, regulatory-run claims read by hand, cancel mid-run, two concurrent runs, budget/timeout after a draft, no-progress guard.
+- [ ] **Decide:** enable Groq Dev tier (suite then takes minutes) or run one cheap test per day. Check whether `LLM_TPM_LIMIT=8000` (client-side throttle) slows runs; a no-throttle Groq run took 355 s.
+- [ ] Still open from before: `PRICE_*` unset (cost is $0), CI never run, retry/fallback tests deleted (D-022), quality on Groq models unread, `.env` has Groq-tuned settings (`JUDGE_CLUSTERS_PER_CALL=1`, `EXTRACT_CHUNKS_PER_CALL=5`, `RUN_TIMEOUT_SECONDS=3600`, `LLM_TPM_LIMIT=8000`).
+- **Rule for later phases:** do not claim a phase "perfect" while this block is open; report it as "built, offline-tested, live checks pending".
+
 ## Phase 10: API core (3 days)
 - [ ] `api/main.py` (app factory, lifespan loads model + FAISS, CORS, error handlers, request-ID)
 - [ ] `api/deps.py`: API-key auth (hashed), rate limit, idempotency, DB session
