@@ -1,0 +1,12 @@
+# Domains that syndicate each other's content count as ONE independent source.
+groups:
+  wire:
+    - prnewswire.com
+    - businesswire.com
+    - globenewswire.com
+    - accesswire.com
+  reuters_syndication:
+    - reuters.com
+    - thomsonreuters.com
+  ap_syndication:
+    - apnews.com

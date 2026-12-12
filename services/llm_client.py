@@ -1,0 +1,215 @@
+"""Provider abstraction for LLM calls (Gemini backend). Only this module talks to the SDK.
+
+complete()/complete_json() add: transient-only retries, one schema-repair call, cost accounting,
+a per-run budget checked BEFORE every call, and an injected ledger recorder.
+"""
+import json
+import re
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol, TypeVar
+
+import httpx
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import text
+from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
+
+from config import Settings
+
+T = TypeVar("T", bound=BaseModel)
+Tier = Literal["main", "fast"]
+Recorder = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+class LLMError(Exception):
+    pass
+
+
+class TransientLLMError(LLMError):
+    """429 / 5xx / 529 / timeout / connection. Retried."""
+
+
+class PermanentLLMError(LLMError):
+    """400 / 401 / 404 etc. Never retried."""
+
+
+class LLMFailure(LLMError):
+    """Final failure after retries (error_code LLM_FAILURE)."""
+
+
+class SchemaValidationFailed(LLMError):
+    """Output invalid even after the repair call (error_code SCHEMA_VALIDATION_FAILED)."""
+
+
+class BudgetExceeded(LLMError):
+    """Run budget used up (error_code BUDGET_EXCEEDED)."""
+
+
+@dataclass
+class LLMResult:
+    text: str
+    prompt_tokens: int
+    completion_tokens: int
+    cost_usd: float
+    model: str
+
+
+class Backend(Protocol):
+    async def generate(
+        self, model: str, prompt: str, system: str | None, temperature: float | None,
+        json_schema: dict[str, Any] | None,
+    ) -> tuple[str, int, int]: ...
+
+
+_TRANSIENT_CODES = {408, 429, 500, 502, 503, 504, 529}
+
+
+class GeminiBackend:
+    def __init__(self, api_key: str, timeout_s: float = 120):
+        from google import genai
+        from google.genai import types
+
+        self._types = types
+        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_s * 1000)))
+
+    async def generate(self, model, prompt, system, temperature, json_schema):  # type: ignore[no-untyped-def]
+        from google.genai import errors
+
+        cfg = self._types.GenerateContentConfig(
+            system_instruction=system, temperature=temperature,
+            response_mime_type="application/json" if json_schema else None,
+            response_json_schema=json_schema,
+        )
+        try:
+            r = await self._client.aio.models.generate_content(model=model, contents=prompt, config=cfg)
+        except errors.APIError as e:
+            code = int(getattr(e, "code", 0) or 0)
+            cls = TransientLLMError if code in _TRANSIENT_CODES or code >= 500 else PermanentLLMError
+            raise cls(f"{code}: {str(e)[:200]}") from e
+        except (TimeoutError, httpx.TransportError) as e:
+            raise TransientLLMError(f"{type(e).__name__}: {e}") from e
+        u = r.usage_metadata
+        return r.text or "", int(getattr(u, "prompt_token_count", 0) or 0), int(
+            (getattr(u, "candidates_token_count", 0) or 0) + (getattr(u, "thoughts_token_count", 0) or 0)
+        )
+
+
+REPAIR_PROMPT = (
+    "Your previous output did not match the required JSON schema.\nError: {error}\n\n"
+    "Previous output:\n{output}\n\n"
+    "Return the SAME content, corrected to match the schema. Do not add or remove facts. Output JSON only."
+)
+_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
+
+
+def _strip_fence(s: str) -> str:
+    return _FENCE.sub("", s.strip())
+
+
+class LLMClient:
+    def __init__(
+        self, settings: Settings, *, backend: Backend | None = None, recorder: Recorder | None = None,
+        budget_usd: float | None = None, retry_wait: Any = None,
+    ):
+        self.s = settings
+        self.backend = backend or GeminiBackend(settings.gemini_api_key.get_secret_value())
+        self.recorder = recorder
+        self.budget_usd = budget_usd if budget_usd is not None else settings.run_max_cost_usd
+        self.spent_usd = 0.0
+        self.calls = 0
+        self._wait = retry_wait or wait_exponential_jitter(initial=1, max=8)
+
+    def _model_and_prices(self, tier: Tier) -> tuple[str, float, float]:
+        s = self.s
+        if tier == "fast":
+            return s.llm_model_fast, s.price_fast_in_per_mtok, s.price_fast_out_per_mtok
+        return s.llm_model, s.price_in_per_mtok, s.price_out_per_mtok
+
+    async def _call(
+        self, prompt: str, *, purpose: str, tier: Tier, system: str | None, temperature: float | None,
+        json_schema: dict[str, Any] | None,
+    ) -> LLMResult:
+        if self.spent_usd >= self.budget_usd:  # checked BEFORE the call
+            raise BudgetExceeded(f"spent ${self.spent_usd:.4f} >= budget ${self.budget_usd:.2f}")
+        model, p_in, p_out = self._model_and_prices(tier)
+        sent_temp = temperature if (self.s.llm_send_temperature and temperature is not None) else None
+        t0 = time.monotonic()
+        row: dict[str, Any] = {
+            "purpose": purpose, "model": model, "temperature": sent_temp, "prompt_tokens": 0,
+            "completion_tokens": 0, "cost_usd": 0.0, "success": True, "error": None,
+        }
+        try:
+            async for attempt in AsyncRetrying(
+                stop=stop_after_attempt(3), wait=self._wait,
+                retry=retry_if_exception_type(TransientLLMError), reraise=True,
+            ):
+                with attempt:
+                    out, tin, tout = await self.backend.generate(model, prompt, system, sent_temp, json_schema)
+        except LLMError as e:
+            row.update(success=False, error=str(e)[:500], latency_ms=int((time.monotonic() - t0) * 1000))
+            await self._record(row)
+            raise LLMFailure(str(e)) from e
+        cost = (tin * p_in + tout * p_out) / 1_000_000
+        self.spent_usd += cost
+        self.calls += 1
+        row.update(prompt_tokens=tin, completion_tokens=tout, cost_usd=cost,
+                   latency_ms=int((time.monotonic() - t0) * 1000))
+        await self._record(row)
+        return LLMResult(out, tin, tout, cost, model)
+
+    async def _record(self, row: dict[str, Any]) -> None:
+        if self.recorder:
+            await self.recorder(row)
+
+    async def complete(
+        self, prompt: str, *, purpose: str, tier: Tier = "main", system: str | None = None,
+        temperature: float | None = None,
+    ) -> LLMResult:
+        return await self._call(prompt, purpose=purpose, tier=tier, system=system, temperature=temperature,
+                                json_schema=None)
+
+    async def complete_json(
+        self, schema: type[T], prompt: str, *, purpose: str, tier: Tier = "main", system: str | None = None,
+        temperature: float | None = None,
+    ) -> T:
+        js = schema.model_json_schema()
+        res = await self._call(prompt, purpose=purpose, tier=tier, system=system, temperature=temperature,
+                               json_schema=js)
+        try:
+            return schema.model_validate_json(_strip_fence(res.text))
+        except ValidationError as e:
+            repair = REPAIR_PROMPT.format(error=str(e)[:1500], output=res.text[:6000])
+        res2 = await self._call(repair, purpose="repair", tier=tier, system=system, temperature=temperature,
+                                json_schema=js)
+        try:
+            return schema.model_validate_json(_strip_fence(res2.text))
+        except ValidationError as e:
+            raise SchemaValidationFailed(f"{schema.__name__}: {str(e)[:500]}") from e
+
+
+def make_db_recorder(sessionmaker: Any, run_id: uuid.UUID, trace_id: Callable[[], int | None] = lambda: None) -> Recorder:
+    """Ledger recorder writing every call to llm_calls."""
+
+    async def record(row: dict[str, Any]) -> None:
+        async with sessionmaker() as s:
+            await s.execute(
+                text(
+                    "INSERT INTO llm_calls (run_id, trace_id, purpose, model, temperature, prompt_tokens, "
+                    "completion_tokens, latency_ms, cost_usd, success, error) VALUES "
+                    "(:run_id, :trace_id, :purpose, :model, :temperature, :prompt_tokens, :completion_tokens, "
+                    ":latency_ms, :cost_usd, :success, :error)"
+                ),
+                {"run_id": run_id, "trace_id": trace_id(), "latency_ms": row.get("latency_ms"),
+                 **{k: row[k] for k in ("purpose", "model", "temperature", "prompt_tokens",
+                                         "completion_tokens", "cost_usd", "success", "error")}},
+            )
+            await s.commit()
+
+    return record
+
+
+def dumps(obj: Any) -> str:
+    """Compact JSON for embedding data in prompts."""
+    return json.dumps(obj, ensure_ascii=False, default=str)
