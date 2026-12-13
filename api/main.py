@@ -14,6 +14,7 @@ from config import Settings, get_settings
 from services.run_service import RunService
 
 DASHBOARD_ORIGIN = "http://localhost:8501"
+MAX_JSON_BODY = 1_000_000  # bytes; document uploads (Phase 12) get their own MAX_UPLOAD_MB limit
 
 
 def create_app(settings: Settings | None = None, service: RunService | None = None) -> FastAPI:
@@ -41,14 +42,23 @@ def create_app(settings: Settings | None = None, service: RunService | None = No
     @app.middleware("http")
     async def request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
         request.state.request_id = f"req_{uuid.uuid4().hex[:8]}"
+        # shortcut: trusts Content-Length; a chunked body without it is not capped, add a streaming cap with uploads.
+        if int(request.headers.get("content-length") or 0) > MAX_JSON_BODY:
+            response = errors.envelope(request, 413, "PAYLOAD_TOO_LARGE", f"request body over {MAX_JSON_BODY} bytes")
+            response.headers["X-Request-ID"] = request.state.request_id
+            return response
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
         if (rate := getattr(request.state, "rate", None)):
             response.headers.setdefault("X-RateLimit-Limit", str(rate[0]))
             response.headers.setdefault("X-RateLimit-Remaining", str(rate[1]))
+            response.headers.setdefault("X-RateLimit-Reset", str(rate[2]))
         return response
 
     errors.install(app)
     app.include_router(health.router)
     app.include_router(research.router)
     return app
+
+
+app = create_app()  # `uvicorn api.main:app`; settings and the run service load lazily at startup

@@ -29,16 +29,16 @@ class RateLimiter:
     def __init__(self) -> None:
         self._hits: dict[uuid.UUID, deque[float]] = defaultdict(deque)
 
-    def check(self, caller: Caller, now: float | None = None) -> tuple[int, float | None]:
-        """Record a hit; return (remaining, retry_after). retry_after is None when allowed."""
+    def check(self, caller: Caller, now: float | None = None) -> tuple[int, float | None, int]:
+        """Record a hit; return (remaining, retry_after, reset_seconds). retry_after is None when allowed."""
         now = time.monotonic() if now is None else now
         q = self._hits[caller.key_id]
         while q and now - q[0] >= 60:
             q.popleft()
         if len(q) >= caller.rate_limit:
-            return 0, 60 - (now - q[0])
+            return 0, 60 - (now - q[0]), int(60 - (now - q[0])) + 1
         q.append(now)
-        return caller.rate_limit - len(q), None
+        return caller.rate_limit - len(q), None, int(60 - (now - q[0])) + 1
 
 
 async def authenticate(request: Request) -> Caller:
@@ -64,10 +64,10 @@ async def authenticate(request: Request) -> Caller:
 async def rate_limited(request: Request) -> Caller:
     """Auth + the POST rate limit."""
     caller = await authenticate(request)
-    remaining, retry = request.app.state.limiter.check(caller)
-    request.state.rate = (caller.rate_limit, remaining)
+    remaining, retry, reset = request.app.state.limiter.check(caller)
+    request.state.rate = (caller.rate_limit, remaining, reset)
     if retry is not None:
         raise ApiError(429, "RATE_LIMITED", f"more than {caller.rate_limit} requests per minute",
                        headers={"Retry-After": str(int(retry) + 1), "X-RateLimit-Limit": str(caller.rate_limit),
-                                "X-RateLimit-Remaining": "0"})
+                                "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)})
     return caller

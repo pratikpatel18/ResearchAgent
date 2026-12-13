@@ -97,7 +97,7 @@ async def test_202_fast_with_links_and_422_for_a_short_query(env):
     uuid.UUID(b["run_id"])
     assert b["status"] in ("queued", "running", "failed") and set(b["links"]) == {"self", "stream", "trace", "report"}
     assert b["links"]["self"] == f"/research/{b['run_id']}" and r.headers["X-Request-ID"].startswith("req_")
-    assert r.headers["X-RateLimit-Limit"] == "100"
+    assert r.headers["X-RateLimit-Limit"] == "100" and int(r.headers["X-RateLimit-Reset"]) >= 1
     e = is_envelope(await c.post("/research", json={"query": "abc"}, headers=h), 422, "VALIDATION_ERROR")
     assert e["details"][0]["field"] == "query"
     is_envelope(await c.post("/research", content=b"{not json", headers={**h, "content-type": "application/json"}), 400, "BAD_REQUEST")
@@ -113,6 +113,7 @@ async def test_the_eleventh_post_in_a_minute_is_429_with_retry_after(env):
     r = await c.post("/research", json=GOOD, headers=h)
     is_envelope(r, 429, "RATE_LIMITED")
     assert int(r.headers["Retry-After"]) >= 1 and r.headers["X-RateLimit-Remaining"] == "0"
+    assert int(r.headers["X-RateLimit-Reset"]) >= 1
     assert (await c.get("/research", headers=h)).status_code == 200  # GETs are not counted
 
 
@@ -240,3 +241,12 @@ async def test_startup_marks_orphaned_runs_failed_interrupted(env):
     c, _ = await client()  # starting the app runs recover_orphans
     d = (await c.get(f"/research/{run}", headers={"X-API-Key": key})).json()
     assert d["status"] == "failed" and d["error"]["code"] == "INTERRUPTED"
+
+
+async def test_an_oversized_body_is_413_and_the_module_level_app_exists(env):
+    client, make_key, _ = env
+    c, _ = await client()
+    h = {"X-API-Key": await make_key(), "content-type": "application/json"}
+    is_envelope(await c.post("/research", content=b"x" * 1_000_001, headers=h), 413, "PAYLOAD_TOO_LARGE")
+    from api.main import app  # what `uvicorn api.main:app` loads
+    assert app.title == "Research Agent API"
