@@ -1,12 +1,15 @@
 """Groq request building (pure) and the provider switch. The real Groq call is tested in tests/live."""
 import pytest
+from pydantic import ValidationError
 
 from services.llm_client import (
     GeminiBackend,
     GroqBackend,
     LLMFailure,
+    fallback_model,
     groq_payload,
     make_backend,
+    parse_model,
     salvaged_generation,
 )
 from tests.unit.helpers import mk_settings
@@ -102,3 +105,33 @@ def test_a_groq_json_validate_failed_400_hands_the_models_text_to_the_normal_par
     empty = '{"error":{"code":"json_validate_failed","failed_generation":""}}'
     assert salvaged_generation(empty) is None  # nothing to salvage: stays a hard failure
     assert salvaged_generation('{"error":{"code":"rate_limit_exceeded"}}') is None and salvaged_generation("not json") is None
+
+
+def _judgement(ref):
+    return {"claim_ref": ref, "rationale": "The passage states the price and period of the claim directly.",
+            "verdicts": [{"chunk_ref": "S1-C1", "stance": "supports", "strength": 0.9}]}
+
+
+def test_parse_model_keeps_good_list_items_and_drops_loose_string_fragments_gpt_oss_emits():
+    import json
+
+    from schemas.llm_schema import JudgeOutput
+
+    # shape seen live: one good object, then the next object's tokens as separate list items
+    raw = json.dumps({"judgements": [_judgement("K4"), "claim_ref", ":", "K5", "rationale", ":"]})
+    out = parse_model(JudgeOutput, raw)
+    assert [j.claim_ref for j in out.judgements] == ["K4"]
+    with pytest.raises(ValidationError):  # nothing usable left: still a failure
+        parse_model(JudgeOutput, json.dumps({"judgements": ["claim_ref", ":", "K5"]}))
+    bad_field = _judgement("K4") | {"rationale": "short"}  # a wrong field is not a loose fragment: not repaired here
+    with pytest.raises(ValidationError):
+        parse_model(JudgeOutput, json.dumps({"judgements": [bad_field, "x"]}))
+
+
+def test_the_judge_never_falls_back_to_the_weaker_model_but_other_calls_may():
+    from config import Settings
+
+    s = Settings(_env_file=None, gemini_api_key="x", tavily_api_key="x", postgres_password="x", api_key="x",
+                 llm_model_fallback="small-model", llm_model_fast_fallback="big-model")
+    assert fallback_model(s, "main", "judge_evidence") == ""
+    assert fallback_model(s, "main", "synthesize") == "small-model" and fallback_model(s, "fast", "extract_claims") == "big-model"

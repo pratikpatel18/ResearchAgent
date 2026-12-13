@@ -169,6 +169,17 @@ def salvaged_generation(body: str) -> str | None:
     return None
 
 
+# The judge decides what counts as support, so a weaker fallback model must not answer for it: it returned garbled JSON
+# and wrong "supports" verdicts in live runs. These purposes wait for the main model (retry-after) and fail instead.
+NO_FALLBACK = frozenset({"judge_evidence"})
+
+
+def fallback_model(s: Settings, tier: str, purpose: str) -> str:
+    if purpose in NO_FALLBACK:
+        return ""
+    return s.llm_model_fast_fallback if tier == "fast" else s.llm_model_fallback
+
+
 def make_backend(s: Settings) -> Backend:
     if s.llm_provider == "groq":
         if not s.groq_api_key.get_secret_value():
@@ -255,8 +266,34 @@ def _unstring(obj: Any) -> Any:
     return obj
 
 
+def _drop_bad_items(data: Any, err: ValidationError) -> Any | None:
+    """gpt-oss sometimes emits one good object and then loose string fragments inside a list ("claim_ref", ":", "K5"...).
+    Drop the list items pydantic rejected as "not an object" and keep the rest. None when nothing can be dropped or
+    nothing would be left. shortcut: the dropped items' claims are simply not judged (Verification marks them
+    "not judged"); re-asking for just those claims is not attempted."""
+    if not isinstance(data, dict):
+        return None
+    bad: dict[str, set[int]] = {}
+    for e in err.errors():
+        loc = e["loc"]
+        if (e["type"] == "model_type" and len(loc) >= 2 and isinstance(loc[0], str) and isinstance(loc[1], int)
+                and isinstance(data.get(loc[0]), list)):
+            bad.setdefault(loc[0], set()).add(loc[1])
+    if not bad:
+        return None
+    out = dict(data)
+    for key, idx in bad.items():
+        kept = [x for i, x in enumerate(data[key]) if i not in idx]
+        if not kept:
+            return None
+        out[key] = kept
+    log.warning("dropped %d malformed list item(s) from the model output", sum(len(v) for v in bad.values()))
+    return out
+
+
 def parse_model(schema: type[T], raw: str) -> T:
-    """Validate `raw` against `schema`; on failure retry once with stringified JSON unwrapped."""
+    """Validate `raw` against `schema`; on failure retry with stringified JSON unwrapped, then with malformed list
+    items dropped."""
     raw = _strip_fence(raw)
     try:
         return schema.model_validate_json(raw)
@@ -265,13 +302,16 @@ def parse_model(schema: type[T], raw: str) -> T:
             data = json.loads(raw)
         except ValueError:
             raise first from None
-        fixed = _unstring(data)
-        if fixed == data:
-            raise
-        try:
-            return schema.model_validate(fixed)
-        except ValidationError:
-            raise first from None
+        fixed, err = _unstring(data), first
+        if fixed != data:
+            try:
+                return schema.model_validate(fixed)
+            except ValidationError as e2:
+                err = e2
+        if (pruned := _drop_bad_items(fixed, err)) is not None:
+            with contextlib.suppress(ValidationError):
+                return schema.model_validate(pruned)
+        raise first from None
 
 
 class LLMClient:
@@ -303,9 +343,6 @@ class LLMClient:
             return s.llm_model_fast, s.price_fast_in_per_mtok, s.price_fast_out_per_mtok
         return s.llm_model, s.price_in_per_mtok, s.price_out_per_mtok
 
-    def _fallback(self, tier: Tier) -> str:
-        return self.s.llm_model_fast_fallback if tier == "fast" else self.s.llm_model_fallback
-
     async def _generate_with_retry(self, model: str, prompt: str, system: str | None, temp: float | None,
                                    json_schema: dict[str, Any] | None) -> tuple[str, int, int]:
         async for attempt in AsyncRetrying(
@@ -322,7 +359,7 @@ class LLMClient:
 
     async def _call(
         self, prompt: str, *, purpose: str, tier: Tier, system: str | None, temperature: float | None,
-        json_schema: dict[str, Any] | None,
+        json_schema: dict[str, Any] | None, policy: str | None = None,
     ) -> LLMResult:
         if self.spent_usd >= self.budget_usd:  # checked BEFORE the call
             raise BudgetExceeded(f"spent ${self.spent_usd:.4f} >= budget ${self.budget_usd:.2f}")
@@ -333,7 +370,7 @@ class LLMClient:
             "purpose": purpose, "model": model, "temperature": sent_temp, "prompt_tokens": 0,
             "completion_tokens": 0, "cost_usd": 0.0, "success": True, "error": None,
         }
-        fb = self._fallback(tier)
+        fb = fallback_model(self.s, tier, policy or purpose)  # a repair follows its original call's policy
         try:
             try:
                 out, tin, tout = await self._generate_with_retry(model, prompt, system, sent_temp, json_schema)
@@ -374,13 +411,13 @@ class LLMClient:
     ) -> T:
         js = schema.model_json_schema()
         res = await self._call(prompt, purpose=purpose, tier=tier, system=system, temperature=temperature,
-                               json_schema=js)
+                               json_schema=js, policy=purpose)
         try:
             return parse_model(schema, res.text)
         except ValidationError as e:
             repair = REPAIR_PROMPT.format(error=str(e)[:1500], output=res.text[:6000])
         res2 = await self._call(repair, purpose="repair", tier=tier, system=system, temperature=temperature,
-                                json_schema=js)
+                                json_schema=js, policy=purpose)
         try:
             return parse_model(schema, res2.text)
         except ValidationError as e:
