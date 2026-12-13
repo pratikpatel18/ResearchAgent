@@ -248,3 +248,6 @@ def test_value_in_passage_guards_money_and_percent_support():
     assert not value_in_passage("15 percent", "Chartwell raised prices by 10%.")
     assert value_in_passage("0 USD/month", "The Free plan costs nothing.") and value_in_passage(None, "anything")
     assert value_in_passage("August 2, 2026", "The date is in the text somewhere else.")  # dates are not checked
+    assert not value_in_passage("5000 blocks", "The Free plan now allows unlimited blocks for solo workspaces.")
+    assert value_in_passage("5000 blocks", "Solo workspaces are capped at 5,000 blocks.")
+    assert value_in_passage("2026", "no year here") and value_in_passage("19", "small bare numbers are unchecked")

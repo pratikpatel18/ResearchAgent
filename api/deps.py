@@ -43,6 +43,8 @@ class RateLimiter:
 
 async def authenticate(request: Request) -> Caller:
     key = request.headers.get("x-api-key")
+    if not key and request.url.path.endswith("/stream") and request.app.state.settings.allow_query_api_key:
+        key = request.query_params.get("api_key")  # browsers' EventSource cannot set headers (off by default)
     if not key:
         raise ApiError(401, "UNAUTHORIZED", "missing X-API-Key header")
     digest = hash_key(key)

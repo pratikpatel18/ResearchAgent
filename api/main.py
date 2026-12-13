@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from api import errors
 from api.deps import RateLimiter, hash_key
-from api.routers import health, research
+from api.routers import health, metrics, research, run_extras
 from config import Settings, get_settings
 from services.run_service import RunService
 
@@ -58,6 +58,8 @@ def create_app(settings: Settings | None = None, service: RunService | None = No
     errors.install(app)
     app.include_router(health.router)
     app.include_router(research.router)
+    app.include_router(run_extras.router)
+    app.include_router(metrics.router)
     return app
 
 

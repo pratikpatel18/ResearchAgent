@@ -1,7 +1,14 @@
 """Groq request building (pure) and the provider switch. The real Groq call is tested in tests/live."""
 import pytest
 
-from services.llm_client import GeminiBackend, GroqBackend, LLMFailure, groq_payload, make_backend
+from services.llm_client import (
+    GeminiBackend,
+    GroqBackend,
+    LLMFailure,
+    groq_payload,
+    make_backend,
+    salvaged_generation,
+)
 from tests.unit.helpers import mk_settings
 
 
@@ -87,3 +94,11 @@ def test_parse_model_unwraps_json_that_a_model_put_inside_strings():
     assert len(parse_model(JudgeOutput, "```json\n" + wrapped + "\n```").judgements) == 2           # fenced
     with pytest.raises(ValidationError):
         parse_model(JudgeOutput, json.dumps({"judgements": ["not json at all"]}))                    # still an error
+
+
+def test_a_groq_json_validate_failed_400_hands_the_models_text_to_the_normal_parse_path():
+    body = '{"error":{"message":"Failed to generate JSON.","type":"invalid_request_error","code":"json_validate_failed","failed_generation":" {\\"judgements\\": []} "}}'
+    assert salvaged_generation(body) == '{"judgements": []}'
+    empty = '{"error":{"code":"json_validate_failed","failed_generation":""}}'
+    assert salvaged_generation(empty) is None  # nothing to salvage: stays a hard failure
+    assert salvaged_generation('{"error":{"code":"rate_limit_exceeded"}}') is None and salvaged_generation("not json") is None

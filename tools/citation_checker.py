@@ -97,6 +97,10 @@ def check_citations(
 
     unsupported = [c for c in claims if c["status"] == "unsupported"]
     u_vecs = embedder.embed([c["text"] for c in unsupported]) if (embedder and unsupported) else None
+    ok_claims = [c for c in claims if c["status"] != "unsupported"]
+    ok_vecs: dict[str, Any] = {}
+    if embedder and u_vecs is not None and ok_claims:
+        ok_vecs = dict(zip((c["claim_ref"] for c in ok_claims), embedder.embed([c["text"] for c in ok_claims]), strict=True))
 
     for key, idx, st in _statements(report):
         where = {"section": key, "idx": idx}
@@ -118,8 +122,10 @@ def check_citations(
         leaked = [r for r in st.claim_refs if by_ref.get(r, {}).get("status") == "unsupported"]
         if u_vecs is not None:
             sv = embedder.embed([st.text])[0]  # type: ignore[union-attr]
+            # a statement worded closer to its own cited claims than to the unsupported one is not a leak of it
+            own = max((float(np.dot(sv, ok_vecs[r])) for r in st.claim_refs if r in ok_vecs), default=0.0)
             leaked += [c["claim_ref"] for c, v in zip(unsupported, u_vecs, strict=True)
-                       if float(np.dot(sv, v)) >= LEAK_COSINE and c["claim_ref"] not in leaked]
+                       if LEAK_COSINE <= (sim := float(np.dot(sv, v))) and sim > own and c["claim_ref"] not in leaked]
         if leaked:
             res.unsupported_leaks.append({**where, "claims": leaked})
         # feedback-only support tests against cited chunk text

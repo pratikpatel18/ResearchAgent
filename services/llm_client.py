@@ -140,6 +140,8 @@ class GroqBackend:
             r = await self._http.post(GROQ_URL, json=groq_payload(model, prompt, system, temperature, json_schema))
         except _NET_ERRORS as e:
             raise TransientLLMError(f"{type(e).__name__}: {e}") from e
+        if r.status_code == 400 and (salvaged := salvaged_generation(r.text)):
+            return salvaged, 0, 0
         if r.status_code != 200:
             transient = r.status_code in _TRANSIENT_CODES or r.status_code >= 500
             err: LLMError = (TransientLLMError if transient else PermanentLLMError)(f"{r.status_code}: {r.text[:1500]}")
@@ -151,6 +153,20 @@ class GroqBackend:
         u = d.get("usage") or {}
         return (d["choices"][0]["message"].get("content") or "", int(u.get("prompt_tokens", 0)),
                 int(u.get("completion_tokens", 0)))
+
+
+def salvaged_generation(body: str) -> str | None:
+    """Groq answers HTTP 400 `json_validate_failed` when its own JSON check fails, and returns the model's text in
+    `failed_generation`. That text is usually near-valid, so hand it to the normal parse and repair path instead of
+    failing the call. None when the body is anything else or the text is empty.
+    shortcut: tokens of the failed call are not counted (the 400 carries no usage)."""
+    try:
+        err = json.loads(body)["error"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if isinstance(err, dict) and err.get("code") == "json_validate_failed":
+        return (err.get("failed_generation") or "").strip() or None
+    return None
 
 
 def make_backend(s: Settings) -> Backend:

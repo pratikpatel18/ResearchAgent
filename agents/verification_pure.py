@@ -73,11 +73,14 @@ def compare_values(a: str | None, b: str | None, tol: float = TOLERANCE) -> Cmp:
 
 
 def value_in_passage(valstr: str | None, passage: str) -> bool:
-    """Guard against judge mistakes: a money/percent claim is only supported by a passage that contains its number,
-    or the yearly/quarterly form of a monthly price. Other claim kinds (dates, counts, words) are not checked.
-    shortcut: a price written in words ("fifteen dollars") or computed by the passage's reader is not found."""
+    """Guard against judge mistakes: a money/percent/count claim is only supported by a passage that contains its
+    number (or the yearly/quarterly form of a monthly price). Counts are checked only with a unit word ("5000 blocks")
+    or an amount >= 100, and never for years, so dates and small ordinals stay unchecked.
+    shortcut: a number written in words ("fifteen dollars") or computed by the passage's reader is not found."""
     n = normalise_value(valstr)
-    if not n or n.kind not in ("money", "percent", "points") or n.amount == 0:
+    if not n or n.amount == 0:
+        return True
+    if n.kind == "count" and not ((n.unit_word or n.amount >= 100) and not 1900 <= n.amount <= 2100):
         return True
     targets = (n.amount, n.amount * 12, n.amount * 3) if n.kind == "money" else (n.amount,)
     for raw in _QNUM.findall(passage):

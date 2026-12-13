@@ -247,17 +247,28 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - **Gate:** NOT met yet: `POST /research` against a **live Groq run** from curl/PowerShell is pending (Groq daily token cap; see the PENDING block above). 218 offline tests green, ruff and mypy clean.
 - [ ] Not done / risks: `POST /research` end to end with a real run through the API; `?wait=true` only tested with a run that fails fast; rate limiter is per process (one worker only); `GET /research` total uses a separate count query (no snapshot consistency); the CORS origin is fixed; no max-body-size limit yet (needed with uploads in Phase 11/12); `/health` does not check the FAISS index until Phase 12.
 
-## Phase 11: API extras (3 days)
-- [ ] `/report` (json, md, docx), `/trace?since_step`, `/sources`, `/claims`, `/citations`, `/revisions`
-- [ ] `/stream` SSE (replay, heartbeat, `Last-Event-ID`); polling fallback documented
-- [ ] `/cancel`, `DELETE /research/{id}`, `POST /claims/{ref}/label`, `/metrics/summary`
-- **Tests to pass**
-  - [ ] Export formats keep citations and the Sources section; unfinished run → 409
-  - [ ] Claims filter by `status`; evidence included on request
-  - [ ] SSE events arrive in order, replay on reconnect, close after `run_finished`
-  - [ ] Cancel running → 202 and final `cancelled`; cancel finished → 409; delete running → 409
-  - [ ] Claim label saved and counted in `v_benchmark_accuracy`
-- **Gate:** all tests green; every endpoint in the [API.md](API.md) table responds as documented
+## Phase 11: API extras (3 days) (code and offline tests done; live-run gate pending)
+- [x] `/report` (json, md, docx; `revision`, `include_trace`; 400 bad format, 409 unfinished, 404 no report), `/trace?since_step`, `/sources` (`include_chunks`, `cited_only`), `/claims` (`status`, `subject`, `include_evidence`), `/citations`, `/revisions` (`include_content`)
+- [x] `/stream` SSE (replay, `: ping` every 15 s, `Last-Event-ID`, closes after `run_finished`; `?api_key=` only when `ALLOW_QUERY_API_KEY=true`); polling fallback is `/trace?since_step`
+- [x] `POST /research/{id}/cancel` (202, 409 `RUN_ALREADY_FINISHED`), `DELETE /research/{id}` (204 cascades, 409 `RUN_IN_PROGRESS`), `POST /research/{id}/claims/{ref}/label` (upsert), `GET /metrics/summary` (filters `from`, `to`, `report_type`)
+- **Tests** (`tests/integration/test_api_extras.py`, 10 tests, real Postgres; read endpoints use the newest completed real run in the dev database, so they skip on an empty database)
+  - [x] Export formats keep citations and the Sources section (DOCX parsed back); unfinished run -> 409
+  - [x] Claims filter by `status`; evidence on request
+  - [x] SSE order, replay after `Last-Event-ID`, ends after `run_finished`, query key refused by default
+  - [x] Cancel running -> 202 and the flag is set; cancel finished -> 409; delete running -> 409; delete finished cascades
+  - [x] Label saved and updated
+  - [ ] Not checked: the label counted in `v_benchmark_accuracy` (needs a benchmark item, Phase 17); a live run cancelled through the API ending `cancelled` (the engine path is covered by `test_gaps_live`, which has not passed yet)
+- [x] Real server smoke: every new endpoint answered 200 on a real run (report, md, docx, trace, sources, claims, citations, revisions, stream with 36 events, metrics)
+- **Gate:** NOT fully met: offline 230 tests green and every endpoint responds, but "start a run, stream it and cancel it through the API" needs a live Groq run (daily cap).
+- [ ] Known limits: `/metrics/summary` over the dev database mixes test and real runs, so its numbers are not benchmark results; the SSE stream test uses a finished run (a live stream of a running run is untested); `DELETE` and `cancel` are open to any valid key (single tenant); no `callback_url` webhook (V2).
+
+## Fixes from the live run (after Phase 11 started)
+- [x] Groq `400 json_validate_failed`: the model's `failed_generation` text is now passed to the normal parse and repair path (`salvaged_generation`)
+- [x] Judge support check widened to counts ("5000 blocks", amounts >= 100, never years) after a real run marked 6 passages as supporting a 5,000-block claim that none of them contained
+- [x] HG5 false positive: a statement closer to its own cited claims than to an unsupported claim is no longer flagged as a leak (a real run failed HG5 on every revision because "costs $20 yearly" was worded like the true "$20 per month, billed yearly")
+- [x] Test bug: the corrupted-draft test reused one `step_counter`
+- [ ] **None of these three fixes has been re-verified on a live run yet** (Groq daily cap). Rerun `test_pipeline_live` (the numbers test), `test_gaps_live` and the Notion/Coda query to confirm.
+- [x] Throttle test (Notion vs Coda, same query): throttle off 814 s completed/best_effort 0.88, 21 calls; throttle on (8000) 1,380 s and failed on a judge schema error after 9 calls. Recommendation: `LLM_TPM_LIMIT=0` on Groq (not changed in `.env`).
 
 ## Phase 12: Knowledge base and demo seed (2 days)
 - [ ] `/documents` upload (txt/md, then pdf/docx), list, get, delete, reindex

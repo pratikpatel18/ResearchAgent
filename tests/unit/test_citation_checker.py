@@ -163,3 +163,18 @@ def test_coverage_ratio():
 ])
 def test_has_fact(text, expected):
     assert has_fact(text) is expected
+
+
+def test_a_statement_built_from_its_own_claim_is_not_a_leak_of_a_near_identical_unsupported_claim(emb):
+    """Regression from a real run: an unsupported 'costs $20 yearly' claim is worded almost like the true
+    'costs $20 per month, billed yearly' claim, so every correct statement about the true one was flagged HG5."""
+    claims = copy.deepcopy(CLAIMS) + [{"claim_ref": "K7", "status": "unsupported", "allowed_citations": [],
+                                       "text": "Acme Pro costs $59 per month in 2026 yearly", "sub_query_index": 0}]
+
+    def check(text):
+        d = base_report()
+        d["executive_summary"]["statements"] = [st(text, ["S1-C1", "S2-C1"], ["K1"], "verified")]
+        return check_citations(Report.model_validate(d), CHUNKS, copy.deepcopy(claims), emb)
+
+    assert not check("Acme Pro costs $59 per month in 2026.").unsupported_leaks  # closest to its own claim K1
+    assert check("Acme Pro costs $59 per month in 2026 yearly.").unsupported_leaks  # closest to the unsupported K7

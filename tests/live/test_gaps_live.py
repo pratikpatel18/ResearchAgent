@@ -82,7 +82,8 @@ def test_critique_gates_fire_on_real_drafts_corrupted_on_purpose():
                     await ses.commit()
                     mut = {"revision": rev, "revision_id": str(rid_rev), "report": report,
                            "markdown": "x", "changes_made": []}
-                    st2 = {**state, "drafts": [mut], "critiques": [], "iteration": rev}
+                    st2 = {**state, "drafts": [mut], "critiques": [], "iteration": rev,
+                           "step_counter": state.get("step_counter", 0) + rev * 10}  # own trace step per case
                     res = await CritiqueAgent(deps).run(st2)
                     out[gate] = res["critiques"][-1]
             return out
