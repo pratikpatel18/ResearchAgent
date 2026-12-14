@@ -247,7 +247,7 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - **Gate:** NOT met yet: `POST /research` against a **live Groq run** from curl/PowerShell is pending (Groq daily token cap; see the PENDING block above). 218 offline tests green, ruff and mypy clean.
 - [ ] Not done / risks: `POST /research` end to end with a real run through the API; `?wait=true` only tested with a run that fails fast; rate limiter is per process (one worker only); `GET /research` total uses a separate count query (no snapshot consistency); the CORS origin is fixed; no max-body-size limit yet (needed with uploads in Phase 11/12); `/health` does not check the FAISS index until Phase 12.
 
-## Phase 11: API extras (3 days) (code and offline tests done; live-run gate pending)
+## Phase 11: API extras (3 days) ✅
 - [x] `/report` (json, md, docx; `revision`, `include_trace`; 400 bad format, 409 unfinished, 404 no report), `/trace?since_step`, `/sources` (`include_chunks`, `cited_only`), `/claims` (`status`, `subject`, `include_evidence`), `/citations`, `/revisions` (`include_content`)
 - [x] `/stream` SSE (replay, `: ping` every 15 s, `Last-Event-ID`, closes after `run_finished`; `?api_key=` only when `ALLOW_QUERY_API_KEY=true`); polling fallback is `/trace?since_step`
 - [x] `POST /research/{id}/cancel` (202, 409 `RUN_ALREADY_FINISHED`), `DELETE /research/{id}` (204 cascades, 409 `RUN_IN_PROGRESS`), `POST /research/{id}/claims/{ref}/label` (upsert), `GET /metrics/summary` (filters `from`, `to`, `report_type`)
@@ -257,10 +257,12 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
   - [x] SSE order, replay after `Last-Event-ID`, ends after `run_finished`, query key refused by default
   - [x] Cancel running -> 202 and the flag is set; cancel finished -> 409; delete running -> 409; delete finished cascades
   - [x] Label saved and updated
-  - [ ] Not checked: the label counted in `v_benchmark_accuracy` (needs a benchmark item, Phase 17); a live run cancelled through the API ending `cancelled` (the engine path is covered by `test_gaps_live`, which has not passed yet)
+  - [x] A live run cancelled through the API ends `cancelled` (API gate, 2026-12-15)
+  - [ ] Not checked: the label counted in `v_benchmark_accuracy` (needs a benchmark item, Phase 17)
 - [x] Real server smoke: every new endpoint answered 200 on a real run (report, md, docx, trace, sources, claims, citations, revisions, stream with 36 events, metrics)
-- **Gate:** NOT fully met: offline 230 tests green and every endpoint responds, but "start a run, stream it and cancel it through the API" needs a live Groq run (daily cap).
-- [ ] Known limits: `/metrics/summary` over the dev database mixes test and real runs, so its numbers are not benchmark results; the SSE stream test uses a finished run (a live stream of a running run is untested); `DELETE` and `cancel` are open to any valid key (single tenant); no `callback_url` webhook (V2).
+- **Gate:** met (2026-12-15): a real run started, streamed (29 events to `run_finished`), exported (md, docx) and a second run cancelled through the API on a real server
+- [x] `revision_requested` and `warning` SSE events (API.md §8) are published: `revision_requested` when the writer starts a revision, `warning` for every warning an agent adds
+- [ ] Known limits: `/metrics/summary` over the dev database mixes test and real runs, so its numbers are not benchmark results; `DELETE` and `cancel` are open to any valid key (single tenant); no `callback_url` webhook (V2)
 
 ## Fixes from the live run (after Phase 11 started)
 - [x] Groq `400 json_validate_failed`: the model's `failed_generation` text is now passed to the normal parse and repair path (`salvaged_generation`)

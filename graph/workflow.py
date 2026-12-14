@@ -18,7 +18,25 @@ from services.llm_client import BudgetExceeded, LLMError
 
 
 def make_node(agent: BaseAgent):
+    async def publish(state: ResearchState, event: str, data: dict[str, Any]) -> None:
+        if agent.deps.events is not None:
+            await agent.deps.events.publish(uuid.UUID(str(state["run_id"])), event, data)
+
     async def node(state: ResearchState) -> dict[str, Any]:
+        # the writer in revision mode is the one place a revision is certain (routing has several stop rules)
+        if agent.name == "synthesis" and state.get("drafts") and state.get("feedback") and not should_stop(state):
+            c = state["critiques"][-1]
+            gates = c["hard_gate_failures"]
+            reason = (f"hard gates failed: {', '.join(gates)}" if gates else
+                      f"score {c['overall_score']:.2f} below the pass threshold {c.get('pass_threshold', '')}")
+            await publish(state, "revision_requested", {"iteration": int(state.get("iteration", 0)) + 1,
+                                                        "reason": reason, "feedback_items": len(state["feedback"])})
+        out = await run(state)
+        for w in out.get("warnings") or []:  # every agent's warnings, as they are added
+            await publish(state, "warning", {"code": w["code"], "detail": w.get("detail", "")})
+        return out
+
+    async def run(state: ResearchState) -> dict[str, Any]:
         if agent.name != "finalize" and should_stop(state):  # an earlier node ended the run: skip to finalize
             return {"step_counter": int(state.get("step_counter", 0))}  # an empty update would stop the graph here
         step = {"step_counter": int(state.get("step_counter", 0)) + 1}  # a failed node still used its step index
@@ -42,10 +60,9 @@ def make_node(agent: BaseAgent):
         if agent.name == "critique":  # the loop reads these; they are the graph's, not the agent's, keys
             c = out["critiques"][-1]
             out = {**out, "feedback": c["feedback"], "passed": c["passed"]}
-            if agent.deps.events is not None:
-                await agent.deps.events.publish(uuid.UUID(state["run_id"]), "critique_result", {
-                    "iteration": c["iteration"], "overall_score": c["overall_score"], "passed": c["passed"],
-                    "hard_gate_failures": c["hard_gate_failures"], "feedback_count": len(c["feedback"])})
+            await publish(state, "critique_result", {
+                "iteration": c["iteration"], "overall_score": c["overall_score"], "passed": c["passed"],
+                "hard_gate_failures": c["hard_gate_failures"], "feedback_count": len(c["feedback"])})
         return out
 
     return node

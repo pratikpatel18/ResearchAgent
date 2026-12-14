@@ -141,3 +141,33 @@ async def test_a_node_that_fails_after_a_cancel_request_ends_cancelled_not_faile
     rid2 = await new_run(sm)  # no cancel request: the error stands
     out2 = await make_node(make_agent(sm, fail))({"run_id": str(rid2), "step_counter": 0})
     assert out2["error"]["code"] == "LLM_FAILURE" and not out2.get("cancelled")
+
+
+async def test_a_revision_publishes_revision_requested_and_each_warning_as_an_sse_event(sm):
+    from graph.workflow import make_node
+    from services.events import EventBus
+
+    async def write_revision(self, state, ctx):
+        return {"warnings": [{"code": "synthesis_fix", "detail": "dropped an uncited number"}]}
+
+    agent = make_agent(sm, write_revision, owned=frozenset({"warnings"}))
+    agent.name = "synthesis"
+    agent.deps.events = EventBus(sm)
+    rid = await new_run(sm)
+    crit = {"iteration": 1, "overall_score": 0.62, "passed": False, "hard_gate_failures": ["HG1"], "pass_threshold": 0.75,
+            "feedback": [{"instruction": "a"}, {"instruction": "b"}]}
+    state = {"run_id": str(rid), "step_counter": 2, "iteration": 1, "drafts": [{"revision": 1}],
+             "critiques": [crit], "feedback": crit["feedback"]}
+    await make_node(agent)(state)
+    async with sm() as s:
+        evs = (await s.execute(text("SELECT event, data FROM run_events WHERE run_id = :r ORDER BY seq"), {"r": rid})).all()
+    named = {e: d for e, d in evs}
+    assert named["revision_requested"] == {"iteration": 2, "reason": "hard gates failed: HG1", "feedback_items": 2}
+    assert named["warning"] == {"code": "synthesis_fix", "detail": "dropped an uncited number"}
+    assert [e for e, _ in evs].index("revision_requested") < [e for e, _ in evs].index("agent_started")
+
+    rid2 = await new_run(sm)  # a first draft is not a revision
+    await make_node(agent)({"run_id": str(rid2), "step_counter": 0, "iteration": 0})
+    async with sm() as s:
+        assert "revision_requested" not in (await s.execute(
+            text("SELECT array_agg(event::text) FROM run_events WHERE run_id = :r"), {"r": rid2})).scalar()
