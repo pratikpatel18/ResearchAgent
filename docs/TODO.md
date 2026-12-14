@@ -295,16 +295,19 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [ ] Known limits: one process only (the index lives in the API process; run `POST /documents/reindex` after `scripts/ingest_documents.py` while the server is up); while a rebuild runs, a run's FAISS lookup can briefly map to renumbered ids; no OCR; uploads are read fully into memory (capped at `MAX_UPLOAD_MB`)
 - [ ] Flaky: `test_202_fast_with_links_and_422_for_a_short_query` (POST under 0.5 s) failed once in a full-suite run on 2026-12-15 and passed on the next two; fix in Phase 15 (no flaky tests)
 
-## Phase 13: Streamlit dashboard (4 days)
-- [ ] Query form with options · live timeline (polling `/trace?since_step`; SSE optional) · per-agent expanders
-- [ ] Report viewer with clickable `[S3-C2]` popovers · conflict view · confidence colours · critique-score chart · run history
-- [ ] Upload page · metrics page · spot-check labelling · export buttons
-- **Checks to pass** (mostly manual, plus a smoke test of API-client helpers)
-  - [ ] API-client helper functions unit-tested with mocked responses
-  - [ ] Seeded demo renders every view without errors
-  - [ ] Untrusted text rendered escaped (no `unsafe_allow_html` on source text)
+## Phase 13: Streamlit dashboard (4 days) 🟡 built; manual checks left
+Run: `uvicorn api.main:app` then `streamlit run dashboard/app.py` (http://localhost:8501). The dashboard talks only to the
+API (`DASHBOARD_API_URL`, default http://localhost:8000; key from `API_KEY` or `.env`).
+- [x] Query form with options · live timeline (polls `/research/{id}` and `/trace` every 2 s) · per-agent expanders
+- [x] Report viewer with clickable citation popovers (excerpt, title, link) · conflict view · confidence colours · critique-score chart · run history
+- [x] Documents page (upload, list, delete) · metrics page · spot-check labelling · export buttons (MD, DOCX, JSON)
+- **Checks to pass**
+  - [x] API client tested against the real app on the seeded real run (no mocked responses, D-022), incl. 404 and unreachable
+  - [x] Seeded demo renders every view and page without errors (Streamlit AppTest, `tests/integration/test_dashboard.py`)
+  - [x] Untrusted text rendered escaped: no `unsafe_allow_html` anywhere; markdown is escaped (`esc`, tested on a hostile string), excerpts are plain `st.text`
+  - [ ] Live timeline watched on a real run in a browser (needs Groq quota)
   - [ ] A non-technical friend completes a run without help
-- **Gate:** the 3-minute demo script in [FEATURES.md](FEATURES.md) §M runs end to end from the UI
+- **Gate:** the 3-minute demo script in [FEATURES.md](FEATURES.md) §M runs end to end from the UI (manual, needs a live run)
 
 ## Phase 14: Docker Compose and deployment (2 days)
 - [ ] `docker/api.Dockerfile`, `docker/dashboard.Dockerfile` (non-root, pinned base)

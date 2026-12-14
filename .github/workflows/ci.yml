@@ -21,12 +21,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11", cache: pip }
-      - run: python -m pip install --upgrade pip   # the runner's pip has known CVEs that pip-audit (last step) reports
+      - run: python -m pip install --upgrade pip setuptools   # Python 3.11 ships pip and setuptools 65.5 with known CVEs that pip-audit (last step) reports
       - run: pip install -e ".[dev]"
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: psql postgresql://research:ci@localhost/research -f db/schema.sql
       - run: ruff check .
-      - run: mypy api agents graph tools schemas services config.py
+      - run: mypy api agents graph tools schemas services dashboard config.py
       # 65 = just under today's 68 %, so a drop fails CI; Phase 15 raises it to the 80 % target (docs/TODO.md)
       - run: pytest -q --cov=agents --cov=tools --cov=graph --cov-fail-under=65
       - run: pip-audit
