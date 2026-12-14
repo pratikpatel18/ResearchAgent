@@ -1,4 +1,4 @@
-"""Phase 11 endpoints on real stored data: the newest completed real run in the dev database supplies the report,
+"""Phase 11 endpoints on real stored data: the newest completed real run (the seeded real demo run at least) supplies the report,
 claims, citations and events; rows made here (running / finished placeholders) carry no research content."""
 import io
 import json
@@ -12,6 +12,8 @@ from api.deps import hash_key
 from services import trace_service as ts
 
 from .conftest import is_envelope
+
+pytestmark = pytest.mark.usefixtures("seeded_run")  # a real recorded run is always in the database
 
 
 async def real_run(sm):

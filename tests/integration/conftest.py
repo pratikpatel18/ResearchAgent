@@ -1,4 +1,7 @@
 """Shared by the API integration tests: the real RunService and Postgres, plus helpers."""
+import asyncio
+import json
+import re
 import tempfile
 import uuid
 from pathlib import Path
@@ -72,3 +75,36 @@ def is_envelope(r: httpx.Response, status: int, code: str):
     assert e["code"] == code and e["message"] and isinstance(e["details"], list) and e["request_id"].startswith("req_")
     assert "Traceback" not in r.text and "File \"" not in r.text
     return e
+
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def fresh_seed_copy(folder: Path) -> tuple[Path, str]:
+    """The real demo run (db/seed/demo_run.json) with every id replaced, so it loads beside the real one, never over it."""
+    from scripts.seed_demo_data import SEED
+
+    raw = SEED.read_text(encoding="utf8")
+    fresh = {u: str(uuid.uuid4()) for u in set(_UUID.findall(raw))}
+    path = folder / "seed.json"
+    path.write_text(_UUID.sub(lambda m: fresh[m.group(0)], raw), encoding="utf8")
+    return path, json.loads(path.read_text(encoding="utf8"))["run_id"]
+
+
+@pytest.fixture(scope="module")
+def seeded_run(tmp_path_factory):
+    """A real recorded run in the database for read-endpoint tests, so they run on an empty database (CI) too."""
+    from scripts.seed_demo_data import load
+
+    path, rid = fresh_seed_copy(tmp_path_factory.mktemp("seed"))
+    asyncio.run(load(path))
+    yield rid
+
+    async def drop() -> None:
+        engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
+        async with async_sessionmaker(engine)() as s:
+            await s.execute(text("DELETE FROM research_runs WHERE id = :r"), {"r": rid})
+            await s.commit()
+        await engine.dispose()
+
+    asyncio.run(drop())

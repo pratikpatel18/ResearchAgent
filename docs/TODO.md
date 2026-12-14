@@ -314,7 +314,7 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - **Gate:** `docker compose down -v && docker compose up -d --build` works; UI at :8501 submits a run; data survives `down` and `up`
 
 ## Phase 15: Quality, coverage and CI (2 days)
-- [ ] Coverage ≥ 80 % on agents/tools/graph; fill gaps found by `--cov-report=term-missing`
+- [ ] Coverage ≥ 80 % on agents/tools/graph; fill gaps found by `--cov-report=term-missing` (2026-12-15: 68 %; CI gate set to 65 % so CI runs green and blocks drops: raise it to 80. The gap is the agent modules (verification 20 %, synthesis 26 %, retrieval 36 %, critique 31 %) that only live tests reach since D-022)
 - [ ] `ruff`, `mypy`, `pip-audit` clean
 - [ ] `.github/workflows/ci.yml` runs everything offline in < 5 min; add badge to README
 - [ ] Remove flaky tests (zero tolerated)

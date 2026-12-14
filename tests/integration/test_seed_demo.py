@@ -1,24 +1,20 @@
 """The demo seed loads offline and only once (real Postgres; the seed is a real recorded run, D-024)."""
-import json
 import re
-import uuid
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from config import get_settings
-from scripts.seed_demo_data import SEED, load
+from scripts.seed_demo_data import load
+
+from .conftest import fresh_seed_copy
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 async def test_the_seed_loads_once_and_shows_a_conflict_and_a_failed_then_passed_revision(tmp_path):
-    raw = SEED.read_text(encoding="utf8")
-    fresh = {u: str(uuid.uuid4()) for u in set(UUID.findall(raw))}  # a copy beside the real run, never over it
-    path = tmp_path / "seed.json"
-    path.write_text(UUID.sub(lambda m: fresh[m.group(0)], raw), encoding="utf8")
-    rid = json.loads(path.read_text(encoding="utf8"))["run_id"]
+    path, rid = fresh_seed_copy(tmp_path)
 
     engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
     sm = async_sessionmaker(engine, expire_on_commit=False)

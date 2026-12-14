@@ -3,6 +3,7 @@ import io
 import json
 import uuid
 
+import numpy as np
 import pytest
 from sqlalchemy import text
 
@@ -127,8 +128,9 @@ async def test_delete_drops_the_vectors_and_keeps_faiss_and_db_in_step(kb):
     async with sm() as s:  # the survivor's renumbered ids still point at its own text
         rows = (await s.execute(text("SELECT faiss_id, text FROM source_chunks WHERE document_id = :d AND run_id IS NULL"),
                                 {"d": b["document_id"]})).all()
-    hit = app.state.documents.faiss.search(rows[0][1], k=1)
-    assert hit[0][0] == rows[0][0]
+    docs = app.state.documents
+    for fid, chunk in rows:  # the vector stored at each renumbered id is the embedding of that row's own text
+        assert np.allclose(docs.faiss.index.reconstruct(int(fid)), docs.faiss.embedder.embed([chunk])[0], atol=1e-5)
     health = (await c.get("/health")).json()["checks"]["faiss"]
     assert health["consistent_with_db"] is True and health["vectors"] == db_total and health["status"] == "ready"
     r = await c.post("/documents/reindex", headers=h)
