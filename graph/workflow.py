@@ -26,13 +26,18 @@ def make_node(agent: BaseAgent):
             out = await agent.run(dict(state))
         except StopRun:
             return {"cancelled": True}
-        except BudgetExceeded as e:
-            return {**step, "budget_exceeded": True, "warnings": [{"code": "BUDGET_EXCEEDED", "detail": str(e)}]}
-        except AgentError as e:
-            return {**step, "error": {"code": e.code, "message": e.message}}
-        except LLMError as e:
-            return {**step, "error": {"code": "LLM_FAILURE", "message": str(e)[:500]}}
         except Exception as e:  # noqa: BLE001 - the run must still be closed properly
+            # cancel is only checked between agents, so a long agent can fail after the caller asked to stop: the
+            # caller's request wins and the run ends cancelled, not failed
+            async with agent.deps.sessionmaker() as s:
+                if await ts.is_cancel_requested(s, uuid.UUID(str(state["run_id"]))):
+                    return {**step, "cancelled": True}
+            if isinstance(e, BudgetExceeded):
+                return {**step, "budget_exceeded": True, "warnings": [{"code": "BUDGET_EXCEEDED", "detail": str(e)}]}
+            if isinstance(e, AgentError):
+                return {**step, "error": {"code": e.code, "message": e.message}}
+            if isinstance(e, LLMError):
+                return {**step, "error": {"code": "LLM_FAILURE", "message": str(e)[:500]}}
             return {**step, "error": {"code": "INTERNAL_ERROR", "message": f"{type(e).__name__}: {e}"[:500]}}
         if agent.name == "critique":  # the loop reads these; they are the graph's, not the agent's, keys
             c = out["critiques"][-1]

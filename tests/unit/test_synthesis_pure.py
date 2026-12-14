@@ -3,7 +3,7 @@ from pathlib import Path
 
 import yaml
 
-from agents.synthesis_pure import entity_of, plan_sections, sanitize
+from agents.synthesis_pure import compact_draft, entity_of, plan_sections, sanitize
 from schemas.llm_schema import SynthesisDraft
 from schemas.report_schema import Report
 from tools.report_markdown import render_markdown
@@ -117,3 +117,20 @@ def test_markdown_shows_citations_labels_conflicts_and_sources():
     md = render_markdown(rep)
     assert md.startswith("# Pricing brief") and "[S1-C1]" in md and "*(low confidence)*" in md
     assert "**Conflict:" in md and "| competitor |" in md and "## Sources" in md
+
+
+def test_compact_draft_keeps_every_reference_and_shortens_repeats():
+    st = {"text": "Acme Pro costs $59 per month.", "citations": ["S1-C1"], "claim_refs": ["K1"], "confidence_label": "verified"}
+    st2 = {"text": "Acme Pro costs $708 per year.", "citations": ["S2-C1"], "claim_refs": ["K2"], "confidence_label": "conflicting"}
+    d = {"title": "Acme pricing", "executive_summary": {"key": "executive_summary", "title": "Summary", "statements": [st]},
+         "sections": [{"key": "pricing", "title": "Pricing", "statements": [st2],
+                       "table": [{"competitor": {"value": "Acme", "citations": []}, "price": {"value": "$59", "citations": ["S1-C1"]}}]}],
+         "confidence_notes": {"conflicts": [{"topic": "Acme price", "positions": [st, st2], "note": ""}],
+                              "low_confidence": [st2], "limitations": ["Only two sources."]}}
+    out = compact_draft(d)
+    assert out.count("Acme Pro costs $59 per month.") == 1 and out.count("Acme Pro costs $708 per year.") == 1
+    assert out.count("(same text as above) {cite S2-C1; claims K2; conflicting}") == 2  # the conflict side and low_confidence
+    for piece in ("[pricing] Pricing", "price: $59 (S1-C1)", "conflict: Acme price", "limitation: Only two sources.", "low_confidence:"):
+        assert piece in out
+    import json
+    assert len(out) < len(json.dumps({k: d[k] for k in ("title", "executive_summary", "sections", "confidence_notes")}))

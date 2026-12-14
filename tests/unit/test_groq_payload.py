@@ -3,11 +3,15 @@ import pytest
 from pydantic import ValidationError
 
 from services.llm_client import (
+    DailyCapError,
     GeminiBackend,
     GroqBackend,
     LLMFailure,
+    TransientLLMError,
     fallback_model,
     groq_payload,
+    is_daily_cap,
+    is_retryable,
     make_backend,
     parse_model,
     salvaged_generation,
@@ -135,3 +139,35 @@ def test_the_judge_never_falls_back_to_the_weaker_model_but_other_calls_may():
                  llm_model_fallback="small-model", llm_model_fast_fallback="big-model")
     assert fallback_model(s, "main", "judge_evidence") == ""
     assert fallback_model(s, "main", "synthesize") == "small-model" and fallback_model(s, "fast", "extract_claims") == "big-model"
+
+
+def test_a_daily_cap_429_is_not_retried_but_a_per_minute_429_is():
+    tpd = '{"error":{"message":"Rate limit reached for model `m` on tokens per day (TPD): Limit 200000, Used 198488"}}'
+    tpm = '{"error":{"message":"Rate limit reached for model `m` on tokens per minute (TPM): Limit 8000, Used 7426"}}'
+    assert is_daily_cap(429, tpd) and not is_daily_cap(429, tpm) and not is_daily_cap(503, tpd)
+    assert not is_retryable(DailyCapError("x")) and is_retryable(TransientLLMError("x"))
+    assert isinstance(DailyCapError("x"), TransientLLMError)  # so a call with a fallback model still tries it
+
+
+def test_parse_model_moves_top_level_fields_the_model_wrote_inside_a_list_back_out():
+    import json
+
+    from pydantic import BaseModel
+
+    class Sec(BaseModel):
+        key: str
+
+    class Draft(BaseModel):
+        title: str
+        sections: list[Sec]
+        confidence_notes: dict
+        changes_made: list[str]
+
+    # the shape gpt-oss-120b produced live on 2026-12-14 for SynthesisDraft
+    raw = json.dumps({"title": "t", "sections": [{"key": "a"}, {"key": "b"}, "confidence_notes", ":",
+                                                 {"conflicts": []}, "changes_made", ":", []]})
+    d = parse_model(Draft, raw)
+    assert [s.key for s in d.sections] == ["a", "b"] and d.confidence_notes == {"conflicts": []} and d.changes_made == []
+    # a list item that only looks like a field name is left alone when the field is already present
+    raw2 = json.dumps({"title": "t", "sections": [{"key": "a"}], "confidence_notes": {}, "changes_made": ["title", ":", "x"]})
+    assert parse_model(Draft, raw2).changes_made == ["title", ":", "x"]

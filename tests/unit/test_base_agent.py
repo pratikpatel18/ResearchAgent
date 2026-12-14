@@ -121,3 +121,23 @@ async def test_concurrent_events_get_unique_consecutive_seq(sm):
 
 def test_uuid_state_run_id_accepts_str():
     assert uuid.UUID(str(uuid.uuid4()))
+
+
+async def test_a_node_that_fails_after_a_cancel_request_ends_cancelled_not_failed(sm):
+    from graph.workflow import make_node
+
+    async def fail_after_cancel(self, state, ctx):
+        async with sm() as s:
+            await s.execute(text("UPDATE research_runs SET cancel_requested = TRUE WHERE id = :r"), {"r": ctx.run_id})
+            await s.commit()
+        raise AgentError("LLM_FAILURE", "daily cap reached")  # what happened live: cancel during a long agent, then an error
+
+    async def fail(self, state, ctx):
+        raise AgentError("LLM_FAILURE", "daily cap reached")
+
+    rid = await new_run(sm)
+    out = await make_node(make_agent(sm, fail_after_cancel))({"run_id": str(rid), "step_counter": 0})
+    assert out.get("cancelled") is True and "error" not in out and out["step_counter"] == 1
+    rid2 = await new_run(sm)  # no cancel request: the error stands
+    out2 = await make_node(make_agent(sm, fail))({"run_id": str(rid2), "step_counter": 0})
+    assert out2["error"]["code"] == "LLM_FAILURE" and not out2.get("cancelled")

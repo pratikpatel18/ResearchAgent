@@ -159,3 +159,36 @@ def sanitize(draft: SynthesisDraft, claims: list[dict[str, Any]], sections: list
         "sections": out_sections,
         "confidence_notes": ConfidenceNotes(conflicts=conflicts + extra, low_confidence=low, limitations=limits)})
     return cleaned, fixes
+
+
+def _st(s: dict[str, Any], indent: str = "", seen: set[str] | None = None) -> str:
+    text = s["text"]
+    if seen is not None:  # low_confidence and conflict positions often repeat a section's statement word for word
+        if text in seen:
+            text = "(same text as above)"
+        else:
+            seen.add(text)
+    return (f"{indent}- {text} {{cite {','.join(s['citations'])}; claims {','.join(s['claim_refs'])}; "
+            f"{s['confidence_label']}}}")
+
+
+def compact_draft(d: dict[str, Any]) -> str:
+    """The previous draft for a revision prompt, one line per statement instead of JSON: the same facts (text,
+    citations, claim refs, labels, table cells, notes) in far fewer tokens, so a revision stays under Groq's free
+    8,000 tokens-per-minute request size."""
+    out, seen = [f"title: {d['title']}"], set[str]()
+    for sec in [d["executive_summary"], *d["sections"]]:
+        out.append(f"[{sec['key']}] {sec['title']}")
+        out += [_st(s, "", seen) for s in sec.get("statements") or []]
+        for row in sec.get("table") or []:
+            out.append("| " + " | ".join(f"{k}: {c['value']} ({','.join(c.get('citations') or [])})" for k, c in row.items()))
+    n = d["confidence_notes"]
+    out.append("[confidence_notes]")
+    for c in n.get("conflicts") or []:
+        out.append(f"conflict: {c['topic']}" + (f" ({c['note']})" if c.get("note") else ""))
+        out += [_st(s, "  ", seen) for s in c["positions"]]
+    if n.get("low_confidence"):
+        out.append("low_confidence:")
+        out += [_st(s, "  ", seen) for s in n["low_confidence"]]
+    out += [f"limitation: {x}" for x in n.get("limitations") or []]
+    return "\n".join(out)

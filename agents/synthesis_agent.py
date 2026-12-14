@@ -1,5 +1,4 @@
 """Synthesis Agent (the writer): claim table -> cited report draft. Never sees raw chunks."""
-import json
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,11 +7,11 @@ from typing import Any
 import yaml
 
 from agents.base import AgentError, BaseAgent, Ctx
-from agents.synthesis_pure import numeric_pricing_entities, plan_sections, sanitize, usable
+from agents.synthesis_pure import compact_draft, numeric_pricing_entities, plan_sections, sanitize, usable
 from schemas.llm_schema import SynthesisDraft
 from schemas.report_schema import ChangeItem, CitedStatement, Report, SourceEntry, SynthesisOutput
 from services import trace_service as ts
-from services.llm_client import SchemaValidationFailed
+from services.llm_client import LLMFailure, SchemaValidationFailed
 from services.prompts import load_prompt, render
 from tools.report_markdown import render_markdown
 
@@ -59,7 +58,7 @@ class SynthesisAgent(BaseAgent):
         self.prompt_version, self._prompt = load_prompt("synthesis")
 
     def _prompt_for(self, state: dict[str, Any], claims: list[dict[str, Any]], sections: list[dict[str, Any]],
-                    chunks: list[dict[str, Any]]) -> str:
+                    chunks: list[dict[str, Any]], with_prev: bool = True) -> str:
         ok = usable(claims)
         srcs = {c["source_ref"]: c for c in chunks}
         n_price = len(numeric_pricing_entities(ok))
@@ -73,8 +72,12 @@ class SynthesisAgent(BaseAgent):
                            for i, f in enumerate(state["feedback"]))
             rev = ("## REVISION MODE\nThis is a revision. Handle EVERY numbered feedback item below: put one entry in "
                    "`changes_made` per item (`addressed`, or `rejected` with a reason). Keep content that was already "
-                   "correct. Do not break anything that already passed.\n\n"
-                   f"Feedback:\n{fb}\n\nPrevious draft (JSON):\n{json.dumps({k: prev[k] for k in ('title', 'executive_summary', 'sections', 'confidence_notes')})}")
+                   "correct. Do not break anything that already passed. Return the full corrected report as JSON in "
+                   "the required schema.\n\n"
+                   f"Feedback:\n{fb}")
+            rev += (f"\n\nPrevious draft (one line per statement: text {{cite ...; claims ...; label}}):\n{compact_draft(prev)}"
+                    if with_prev else "\n\nThe previous draft is too long to include: write the report again from the "
+                    "claim table, applying every feedback item.")
         return render(
             self._prompt, report_type=state.get("report_type", "competitor_brief"), query=state["query"],
             sub_queries="; ".join(state.get("sub_queries") or []) or "n/a",
@@ -92,8 +95,18 @@ class SynthesisAgent(BaseAgent):
             raise AgentError("INSUFFICIENT_EVIDENCE", "no supported claims to write a report from")
         sections = plan_sections(TEMPLATES, rtype, claims)
         prompt = self._prompt_for(state, claims, sections, chunks)
+        trimmed = False
         try:
-            raw = await d.llm.complete_json(SynthesisDraft, prompt, purpose="synthesize", tier="main", temperature=0.3)
+            try:
+                raw = await d.llm.complete_json(SynthesisDraft, prompt, purpose="synthesize", tier="main", temperature=0.3)
+            except LLMFailure as e:
+                # 413: the request is bigger than the provider's whole per-minute budget (Groq free tier: 8,000), so it can
+                # never succeed. A revision then goes without the previous draft: the claim table and feedback still fit.
+                if not (str(e).startswith("413") and "Previous draft" in prompt):
+                    raise
+                trimmed = True
+                prompt = self._prompt_for(state, claims, sections, chunks, with_prev=False)
+                raw = await d.llm.complete_json(SynthesisDraft, prompt, purpose="synthesize", tier="main", temperature=0.3)
         except SchemaValidationFailed as e:
             raise AgentError("SCHEMA_VALIDATION_FAILED", str(e)) from e
         draft, fixes = sanitize(raw, claims, sections)
@@ -123,7 +136,9 @@ class SynthesisAgent(BaseAgent):
         draft_row = {"revision": revision, "revision_id": str(rev_id), "report": report.model_dump(mode="json"),
                      "markdown": md, "changes_made": [c.model_dump() for c in changes]}
         return {"drafts": [draft_row], "iteration": revision,
-                "warnings": [{"code": "synthesis_fix", "detail": f} for f in fixes]}
+                "warnings": [{"code": "synthesis_fix", "detail": f} for f in fixes]
+                + ([{"code": "revision_prompt_trimmed", "detail": f"revision {revision} was written without the previous "
+                     "draft: the full request exceeded the provider's per-minute token limit"}] if trimmed else [])}
 
     async def _persist(self, ctx: Ctx, out: SynthesisOutput, md: str, claims: list[dict[str, Any]],
                        chunks: list[dict[str, Any]]) -> uuid.UUID:

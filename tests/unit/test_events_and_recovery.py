@@ -72,3 +72,31 @@ async def test_orphaned_runs_become_failed_interrupted_and_finished_runs_are_unt
         evs = await collect(svc.bus, rid)
         assert [e for _, e in evs][-2:] == ["error", "run_finished"]
     assert (rows[done]["st"], rows[done]["error_code"]) == ("completed", None) and tr == "failed"
+
+
+async def test_cancel_stops_a_run_stuck_in_one_long_agent_after_the_grace_period(sm, monkeypatch):
+    """Live 2026-12-15: a run cancelled during Verification kept going for 10+ minutes (cancel is checked only between
+    agents). A long sleep stands in for that agent; the run must end cancelled soon after the grace period."""
+    import services.run_service as rs
+
+    async def one_long_agent(deps, state):
+        async with sm() as s:
+            await ts.update_run_status(s, state["run_id"], "running", None)
+        await asyncio.sleep(600)
+
+    monkeypatch.setattr(rs, "run_workflow", one_long_agent)
+    s_ = mk_settings(embedding_backend="hash")
+    svc = RunService(sm, s_, Embedder(s_), None)
+    svc.cancel_grace_s = 0.5
+    rid = await svc.submit("cancel grace test query")
+    for _ in range(100):
+        if rid in svc._started:
+            break
+        await asyncio.sleep(0.05)
+    assert await svc.cancel(rid)
+    await asyncio.wait_for(svc.wait(rid), timeout=15)
+    async with sm() as s:
+        row = (await s.execute(text("SELECT status::text st, outcome::text oc, error_code FROM research_runs WHERE id = :r"),
+                               {"r": rid})).mappings().one()
+    assert (row["st"], row["oc"], row["error_code"]) == ("cancelled", "cancelled", None)
+    assert not await svc.cancel(rid)  # a finished run: the API turns this into 409

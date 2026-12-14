@@ -107,4 +107,5 @@ async def main() -> int:
     return 1 if fails else 0
 
 
-raise SystemExit(asyncio.run(main()))
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))

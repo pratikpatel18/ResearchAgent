@@ -32,6 +32,9 @@ class RunService:
         self._sem = asyncio.Semaphore(settings.max_concurrent_runs)
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._started: set[uuid.UUID] = set()
+        # a running run stops at the next agent boundary; one agent can take 10+ minutes on a slow provider, so after
+        # this many seconds its task is cancelled outright. shortcut: fixed, not a setting; make it one if it needs tuning
+        self.cancel_grace_s = 30.0
 
     @classmethod
     def create(cls, settings: Settings | None = None) -> "RunService":
@@ -86,6 +89,8 @@ class RunService:
                 return False
         if (t := self._tasks.get(rid)) and rid not in self._started:
             t.cancel()  # still waiting for a slot: close it without starting
+        elif t:
+            asyncio.get_running_loop().call_later(self.cancel_grace_s, lambda: t.done() or t.cancel())
         return True
 
     async def recover_orphans(self) -> int:
@@ -117,8 +122,10 @@ class RunService:
                 llm = await asyncio.to_thread(LLMClient, st, recorder=make_db_recorder(self.sm, rid))  # ~0.6 s to build
                 deps = Deps(self.sm, llm, self.embedder, st, self.searcher, self.faiss, self.bus)
                 await run_workflow(deps, initial_state(deps, rid, query, rtype, o.max_iterations, o.model_dump()))
-        except asyncio.CancelledError:  # cancelled while queued, or the service is shutting down
-            if rid in self._started:
+        except asyncio.CancelledError:  # cancelled while queued, stopped after a cancel request, or shutting down
+            if rid in self._started and await self._cancel_requested(rid):
+                await self._close(rid, "cancelled", "cancelled", None, "cancelled by the caller")
+            elif rid in self._started:
                 await self._close(rid, "failed", "failed", "INTERRUPTED", "the server stopped during this run")
             else:
                 await self._close(rid, "cancelled", "cancelled", None, "cancelled before it started")
@@ -127,6 +134,10 @@ class RunService:
         finally:
             self._started.discard(rid)
         await self._announce(rid)
+
+    async def _cancel_requested(self, rid: uuid.UUID) -> bool:
+        async with self.sm() as s:
+            return await ts.is_cancel_requested(s, rid)
 
     async def _close(self, rid: uuid.UUID, status: str, outcome: str, code: str | None, msg: str) -> None:
         async with self.sm() as s:

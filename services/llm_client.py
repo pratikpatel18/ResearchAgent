@@ -16,7 +16,7 @@ from typing import Any, ClassVar, Literal, Protocol, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_exponential_jitter
 
 from config import Settings
 
@@ -33,6 +33,11 @@ class TransientLLMError(LLMError):
     """429 / 5xx / 529 / timeout / connection. Retried."""
 
     retry_after: float | None = None  # seconds the provider asked us to wait (Groq sends it on a rate limit)
+
+
+class DailyCapError(TransientLLMError):
+    """The provider's daily token budget for this model is spent. Not retried (it frees up over hours); a call that has
+    a fallback model still tries it, because each model has its own daily budget."""
 
 
 class PermanentLLMError(LLMError):
@@ -144,7 +149,8 @@ class GroqBackend:
             return salvaged, 0, 0
         if r.status_code != 200:
             transient = r.status_code in _TRANSIENT_CODES or r.status_code >= 500
-            err: LLMError = (TransientLLMError if transient else PermanentLLMError)(f"{r.status_code}: {r.text[:1500]}")
+            kind = DailyCapError if is_daily_cap(r.status_code, r.text) else TransientLLMError if transient else PermanentLLMError
+            err: LLMError = kind(f"{r.status_code}: {r.text[:1500]}")
             if transient and (ra := r.headers.get("retry-after")):
                 with contextlib.suppress(ValueError):
                     err.retry_after = float(ra)  # type: ignore[attr-defined]
@@ -153,6 +159,15 @@ class GroqBackend:
         u = d.get("usage") or {}
         return (d["choices"][0]["message"].get("content") or "", int(u.get("prompt_tokens", 0)),
                 int(u.get("completion_tokens", 0)))
+
+
+def is_retryable(e: BaseException) -> bool:
+    return isinstance(e, TransientLLMError) and not isinstance(e, DailyCapError)
+
+
+def is_daily_cap(status: int, body: str) -> bool:
+    """Groq names the exhausted window in a 429: "tokens per day (TPD)" or "requests per day (RPD)"."""
+    return status == 429 and ("per day" in body or "(TPD)" in body or "(RPD)" in body)
 
 
 def salvaged_generation(body: str) -> str | None:
@@ -266,6 +281,33 @@ def _unstring(obj: Any) -> Any:
     return obj
 
 
+def _hoist_fields(schema: type[BaseModel], data: Any) -> Any:
+    """gpt-oss sometimes closes a list too late and writes the next top-level fields into it as loose items:
+    "sections": [..., "confidence_notes", ":", {...}, "changes_made", ":", []]. Move each `"<name>", ":", <value>` run
+    whose name is a schema field missing at the top level back to the top level. Valid output never has that shape."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for key, items in data.items():
+        if not isinstance(items, list):
+            continue
+        kept: list[Any] = []
+        i = 0
+        while i < len(items):
+            name = items[i]
+            if (isinstance(name, str) and name in schema.model_fields and name not in out and i + 2 < len(items)
+                    and items[i + 1] == ":"):
+                out[name] = items[i + 2]
+                i += 3
+                continue
+            kept.append(name)
+            i += 1
+        if len(kept) != len(items):
+            out[key] = kept
+            log.warning("moved %d field(s) the model wrote inside %r back to the top level", (len(items) - len(kept)) // 3, key)
+    return out
+
+
 def _drop_bad_items(data: Any, err: ValidationError) -> Any | None:
     """gpt-oss sometimes emits one good object and then loose string fragments inside a list ("claim_ref", ":", "K5"...).
     Drop the list items pydantic rejected as "not an object" and keep the rest. None when nothing can be dropped or
@@ -292,8 +334,8 @@ def _drop_bad_items(data: Any, err: ValidationError) -> Any | None:
 
 
 def parse_model(schema: type[T], raw: str) -> T:
-    """Validate `raw` against `schema`; on failure retry with stringified JSON unwrapped, then with malformed list
-    items dropped."""
+    """Validate `raw` against `schema`; on failure retry with stringified JSON unwrapped and misplaced top-level fields
+    moved back, then with malformed list items dropped."""
     raw = _strip_fence(raw)
     try:
         return schema.model_validate_json(raw)
@@ -302,7 +344,7 @@ def parse_model(schema: type[T], raw: str) -> T:
             data = json.loads(raw)
         except ValueError:
             raise first from None
-        fixed, err = _unstring(data), first
+        fixed, err = _hoist_fields(schema, _unstring(data)), first
         if fixed != data:
             try:
                 return schema.model_validate(fixed)
@@ -344,10 +386,10 @@ class LLMClient:
         return s.llm_model, s.price_in_per_mtok, s.price_out_per_mtok
 
     async def _generate_with_retry(self, model: str, prompt: str, system: str | None, temp: float | None,
-                                   json_schema: dict[str, Any] | None) -> tuple[str, int, int]:
+                                   json_schema: dict[str, Any] | None, attempts: int = 0) -> tuple[str, int, int]:
         async for attempt in AsyncRetrying(
-            stop=stop_after_attempt(self._attempts), wait=self._wait,
-            retry=retry_if_exception_type(TransientLLMError), reraise=True,
+            stop=stop_after_attempt(attempts or self._attempts), wait=self._wait,
+            retry=retry_if_exception(is_retryable), reraise=True,
         ):
             with attempt:
                 entry = await self._throttle.reserve(model, estimate_tokens(prompt, system, json_schema)) if self._throttle else None
@@ -373,7 +415,9 @@ class LLMClient:
         fb = fallback_model(self.s, tier, policy or purpose)  # a repair follows its original call's policy
         try:
             try:
-                out, tin, tout = await self._generate_with_retry(model, prompt, system, sent_temp, json_schema)
+                # no fallback: concurrent calls must share one model's per-minute budget, so wait several minutes for it
+                out, tin, tout = await self._generate_with_retry(model, prompt, system, sent_temp, json_schema,
+                                                                 attempts=0 if fb else self._attempts * 5)
             except TransientLLMError as e:
                 if not fb or fb == model:
                     raise
