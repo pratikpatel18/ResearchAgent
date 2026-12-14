@@ -9,12 +9,14 @@ from sqlalchemy import text
 
 from api import errors
 from api.deps import RateLimiter, hash_key
-from api.routers import health, metrics, research, run_extras
+from api.routers import documents, health, metrics, research, run_extras
 from config import Settings, get_settings
+from services.document_service import DocumentService
 from services.run_service import RunService
+from tools.faiss_retriever import FaissRetriever
 
 DASHBOARD_ORIGIN = "http://localhost:8501"
-MAX_JSON_BODY = 1_000_000  # bytes; document uploads (Phase 12) get their own MAX_UPLOAD_MB limit
+MAX_JSON_BODY = 1_000_000  # bytes; document uploads get their own MAX_UPLOAD_MB limit
 
 
 def create_app(settings: Settings | None = None, service: RunService | None = None) -> FastAPI:
@@ -26,6 +28,10 @@ def create_app(settings: Settings | None = None, service: RunService | None = No
         svc = service or RunService.create(s)  # warm(): loads the embedding model and tokenizer once
         app.state.settings, app.state.service, app.state.sessionmaker = s, svc, svc.sm
         app.state.limiter, app.state.warm = RateLimiter(), True
+        if svc.faiss is None:  # runs search the internal documents through this index (Retrieval reads deps.faiss)
+            svc.faiss = FaissRetriever(svc.embedder, s.faiss_index_path)
+        app.state.documents = DocumentService(svc.sm, svc.faiss, s)
+        await app.state.documents.ensure_consistent()
         await svc.recover_orphans()
         async with svc.sm() as ses:  # the API_KEY env var seeds the first key
             await ses.execute(text("INSERT INTO api_keys (name, key_hash) VALUES ('default', :h) ON CONFLICT (key_hash) DO NOTHING"),
@@ -43,8 +49,10 @@ def create_app(settings: Settings | None = None, service: RunService | None = No
     async def request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
         request.state.request_id = f"req_{uuid.uuid4().hex[:8]}"
         # shortcut: trusts Content-Length; a chunked body without it is not capped, add a streaming cap with uploads.
-        if int(request.headers.get("content-length") or 0) > MAX_JSON_BODY:
-            response = errors.envelope(request, 413, "PAYLOAD_TOO_LARGE", f"request body over {MAX_JSON_BODY} bytes")
+        cap = (app.state.settings.max_upload_mb * 1024 * 1024 + 64_000 if request.url.path == "/documents"
+               and request.method == "POST" else MAX_JSON_BODY)  # 64 KB for the multipart framing and form fields
+        if int(request.headers.get("content-length") or 0) > cap:
+            response = errors.envelope(request, 413, "PAYLOAD_TOO_LARGE", f"request body over {cap} bytes")
             response.headers["X-Request-ID"] = request.state.request_id
             return response
         response = await call_next(request)
@@ -60,6 +68,7 @@ def create_app(settings: Settings | None = None, service: RunService | None = No
     app.include_router(research.router)
     app.include_router(run_extras.router)
     app.include_router(metrics.router)
+    app.include_router(documents.router)
     return app
 
 

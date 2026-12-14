@@ -29,7 +29,7 @@
 | 9 | Run service, CLI, first live end-to-end | 2 d | ☐ |
 | 10 | API core | 3 d | ☐ |
 | 11 | API extras: SSE, evidence, export, health | 3 d | ☐ |
-| 12 | Knowledge base and demo seed | 2 d | ☐ |
+| 12 | Knowledge base and demo seed | 2 d | ✅ |
 | 13 | Streamlit dashboard | 4 d | ☐ |
 | 14 | Docker Compose and deployment | 2 d | ☐ |
 | 15 | Quality: coverage, lint, CI | 2 d | ☐ |
@@ -280,15 +280,20 @@ Raised on 2026-12-12 and left open on purpose. Gemini quota was exhausted (429 o
 - [x] **All pending live tests from phases 6-11 have passed.** Open, not tests: `PRICE_*` unset (cost shows $0), CI never run, the "revision without the previous draft" 413 fallback never triggered live
 - [x] Throttle test (Notion vs Coda, same query): throttle off 814 s completed/best_effort 0.88, 21 calls; throttle on (8000) 1,380 s and failed on a judge schema error after 9 calls. Recommendation: `LLM_TPM_LIMIT=0` on Groq (not changed in `.env`).
 
-## Phase 12: Knowledge base and demo seed (2 days)
-- [ ] `/documents` upload (txt/md, then pdf/docx), list, get, delete, reindex
-- [ ] `scripts/ingest_documents.py`, `scripts/seed_demo_data.py` (conflict pair, fail→pass revision, zero API spend)
+## Phase 12: Knowledge base and demo seed (2 days) ✅
+- [x] `/documents` upload (txt, md, text pdf, docx), list (`doc_type`, `q`, paging), get (first 3 chunks), delete (soft delete + index rebuild), reindex (`services/document_service.py`, `api/routers/documents.py`)
+- [x] The API server loads the FAISS index at startup, rebuilds it when it does not match the database, and gives it to every run, so runs search the internal documents (before this, API runs never did)
+- [x] `/health` reports `faiss.vectors`, `consistent_with_db` and `status`; 503 when the index does not match the database
+- [x] `scripts/ingest_documents.py` (files or folders; duplicates and bad files reported and skipped)
+- [x] `scripts/seed_demo_data.py`: a **real** run exported to `db/seed/demo_run.json` and loaded offline, once (D-024, replaces the hand-written WALKTHROUGH seed)
 - **Tests to pass**
-  - [ ] Upload → chunks in DB and FAISS; duplicate hash → 409; `.exe` → 415; oversize → 413
-  - [ ] Delete → reindex; DB/FAISS counts consistent; scanned PDF rejected clearly
-  - [ ] A run using an ingested document cites it as `origin=internal`
-  - [ ] Seed script is idempotent and runs offline
-- **Gate:** all tests green; the seeded demo shows a conflict and a failed-then-passed revision
+  - [x] Upload -> chunks in DB and FAISS (the real MiniLM embedder finds the text); duplicate content -> 409; `.exe` -> 415; over the limit -> 413; unreadable PDF, empty file, bad metadata or doc_type -> 422
+  - [x] Delete -> rebuild; DB and FAISS counts equal; renumbered ids still point at their own text; scanned PDF -> 415 with an OCR message; a new server rebuilds a mismatched index
+  - [x] A run using an ingested document cites it as `origin=internal` (`tests/live/test_documents_live.py`; live 2026-12-15: completed/passed at 0.948, 10 web sources + 1 internal, the internal one cited)
+  - [x] Seed loads offline and only once; it shows a conflict and a failed-then-passed revision (`tests/integration/test_seed_demo.py`, on a copy with fresh ids)
+- **Gate:** met (2026-12-15): offline tests green, the live citation test passed, and the seeded demo shows a conflict and a failed-then-passed revision
+- [ ] Known limits: one process only (the index lives in the API process; run `POST /documents/reindex` after `scripts/ingest_documents.py` while the server is up); while a rebuild runs, a run's FAISS lookup can briefly map to renumbered ids; no OCR; uploads are read fully into memory (capped at `MAX_UPLOAD_MB`)
+- [ ] Flaky: `test_202_fast_with_links_and_422_for_a_short_query` (POST under 0.5 s) failed once in a full-suite run on 2026-12-15 and passed on the next two; fix in Phase 15 (no flaky tests)
 
 ## Phase 13: Streamlit dashboard (4 days)
 - [ ] Query form with options · live timeline (polling `/trace?since_step`; SSE optional) · per-agent expanders

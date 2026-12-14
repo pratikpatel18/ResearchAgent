@@ -1,5 +1,7 @@
 """Shared by the API integration tests: the real RunService and Postgres, plus helpers."""
+import tempfile
 import uuid
+from pathlib import Path
 
 import httpx
 import pytest
@@ -15,7 +17,9 @@ from services.run_service import RunService
 
 
 def make_settings(**kw):
-    return get_settings().model_copy(update={"llm_provider": "groq", "groq_api_key": SecretStr(""), **kw})
+    index = Path(tempfile.gettempdir()) / f"ra-test-{uuid.uuid4().hex}.index"  # never the real internal index
+    return get_settings().model_copy(update={"llm_provider": "groq", "groq_api_key": SecretStr(""),
+                                             "faiss_index_path": str(index), **kw})
 
 
 @pytest.fixture

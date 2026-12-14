@@ -135,7 +135,7 @@ Filters: `status`, `outcome`, `report_type`, `q` (substring), `created_after`, `
 ## 6. Document (knowledge base) endpoints
 
 `POST /documents` (multipart): `file` (`.txt .md .pdf` text-based `.docx`, ≤ `MAX_UPLOAD_MB`), optional `title`, `doc_type` (`competitor_brief|policy|report|other`), `source_uri`, `metadata` (JSON string). Pipeline: extract → chunk (250/40) → embed → add to FAISS → persist chunks → save index. **201** `{document_id, title, doc_type, num_chunks, ingested_at}`. Errors: 409 duplicate hash, 413, 415 (scanned PDFs rejected), 422.
-`GET /documents` (`doc_type`, `q`, `limit`, `offset`) · `GET /documents/{id}` (metadata + first 3 chunks) · `DELETE /documents/{id}` → **202** `{"status":"reindexing"}` · `POST /documents/reindex` → **202**; completion visible at `GET /health` → `faiss.status`.
+`GET /documents` (`doc_type`, `q`, `limit`, `offset`) → `{items, total, limit, offset}` · `GET /documents/{id}` (metadata + `first_chunks`, up to 3) · `DELETE /documents/{id}` → **202** `{"status":"reindexed"}` · `POST /documents/reindex` → **202** `{"status":"reindexed", "vectors"}`. Both rebuild the index before answering (D-024); `GET /health` → `faiss.status` is `reindexing` while one runs.
 
 ## 7. Benchmarks and metrics
 
