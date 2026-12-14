@@ -309,12 +309,23 @@ API (`DASHBOARD_API_URL`, default http://localhost:8000; key from `API_KEY` or `
   - [ ] A non-technical friend completes a run without help
 - **Gate:** the 3-minute demo script in [FEATURES.md](FEATURES.md) §M runs end to end from the UI (manual, needs a live run)
 
-## Phase 14: Docker Compose and deployment (2 days)
-- [ ] `docker/api.Dockerfile`, `docker/dashboard.Dockerfile` (non-root, pinned base)
-- [ ] CPU-only torch wheel; `HF_HOME=/data/hf_cache`; non-root user can write `/data/faiss` and `/data/hf_cache`
-- [ ] `docker-compose.yml` with healthchecks, named volumes, no published Postgres port
-- [ ] Clean-machine test following [DEPLOYMENT.md](DEPLOYMENT.md); backup/restore dry run
-- **Gate:** `docker compose down -v && docker compose up -d --build` works; UI at :8501 submits a run; data survives `down` and `up`
+## Phase 14: Docker Compose and deployment (2 days) 🟡 built and gate passed; live run from the UI left
+- [x] `docker/api.Dockerfile`, `docker/dashboard.Dockerfile`: non-root `app` (uid 10001), base `python:3.11.18-slim-bookworm` pinned by digest
+- [x] CPU-only torch wheel; `HF_HOME=/data/hf_cache` with MiniLM baked in; `app` owns `/data/faiss` and `/data/hf_cache`.
+  API image 2.62 GB (torch 830 MB); Streamlit moved to a `dashboard` extra so the API image does not carry it (-520 MB)
+- [x] `docker-compose.yml`: project `researchagent-stack` (never touches the dev DB container), healthchecks on all
+  three services, named volumes, Postgres port not published; `.dockerignore` keeps `.env` out of both images
+- [x] `.env.example` switched to the Groq setup actually used (models, `LLM_TPM_LIMIT=8000`, 3600 s timeout)
+- **Checks run (2026-12-15)**
+  - [x] `docker compose down -v && docker compose up -d --build`: postgres, api, dashboard all healthy; `/health` ok, model loaded
+  - [x] Both containers run as `app`; no `.env` file inside either image; only 8000 and 8501 published
+  - [x] Seed loaded with `docker compose exec api python -m scripts.seed_demo_data`; a document uploaded (FAISS file written to its volume)
+  - [x] Data survives `down` + `up`: the run, the document and the FAISS vector (consistent with the DB) are all still there
+  - [x] Dashboard code against the containerised API: every page renders, the demo run opens all 7 tabs, "Passed at revision 2"
+  - [ ] A real run submitted from the UI at :8501 (needs a fresh Groq daily budget: about 100k tokens on gpt-oss-120b)
+  - [x] Backup/restore dry run: `pg_dump -Fc` (Git Bash redirect, binary-safe) restored into a scratch DB with the same counts (1 run, 15 claims, 1 document, 17 chunks)
+  - [ ] Clean-machine test following [DEPLOYMENT.md](DEPLOYMENT.md) (another PC, or a fresh clone with Docker's build cache cleared)
+- **Gate:** `docker compose down -v && docker compose up -d --build` works ✅; UI at :8501 submits a run (pending, Groq quota); data survives `down` and `up` ✅
 
 ## Phase 15: Quality, coverage and CI (2 days)
 - [ ] Coverage ≥ 80 % on agents/tools/graph; fill gaps found by `--cov-report=term-missing` (2026-12-15: 68 %; CI gate set to 65 % so CI runs green and blocks drops: raise it to 80. The gap is the agent modules (verification 20 %, synthesis 26 %, retrieval 36 %, critique 31 %) that only live tests reach since D-022)

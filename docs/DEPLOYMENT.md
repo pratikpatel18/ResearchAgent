@@ -13,20 +13,20 @@
 
 ## 2. Prerequisites
 
-Windows 11 · Docker Desktop (WSL2 backend, ≥ 4 GB RAM allocated) · Git · Python 3.11+ · VS Code · API keys: **Anthropic**, **Tavily** (SerpAPI optional). Free ports: 8000, 8501 (5432 only for local dev). The `anthropic` SDK version is pinned in `pyproject.toml`; check its structured-output and temperature support once in Phase 0 and record it in [DECISIONS.md](DECISIONS.md).
+Windows 11 · Docker Desktop (WSL2 backend, ≥ 4 GB RAM allocated) · Git · Python 3.11+ (local dev only) · API keys: **Groq** (LLM) and **Tavily** (web search; SerpAPI optional). Free ports: 8000, 8501 (5432 only for local dev).
 
 ## 3. First-time setup
 
 ```powershell
-git clone https://github.com/pratikpatel18/multi-agent-research.git
-cd multi-agent-research
+git clone https://github.com/pratikpatel18/ResearchAgent.git
+cd ResearchAgent
 copy .env.example .env
-notepad .env          # set ANTHROPIC_API_KEY, TAVILY_API_KEY, POSTGRES_PASSWORD, API_KEY
+notepad .env          # set GROQ_API_KEY, TAVILY_API_KEY, POSTGRES_PASSWORD, API_KEY
 docker compose up -d --build
-docker compose ps     # all services should be healthy
-python -m scripts.seed_demo_data   # optional: demo data, zero API spend
+docker compose ps     # postgres, api, dashboard: all "healthy"
+docker compose exec api python -m scripts.seed_demo_data   # optional: one recorded real run, zero API spend
 ```
-First build downloads the embedding model (~90 MB) into the `hf_cache` volume; later starts are fast.
+Open http://localhost:8501. The first build takes several minutes (CPU-only PyTorch and the ~90 MB embedding model are baked into the API image); later builds reuse those layers.
 
 ### Local development (without Docker for the app)
 
@@ -41,109 +41,34 @@ streamlit run dashboard/app.py          # separate terminal
 
 ## 4. `.env.example`
 
-```ini
-ANTHROPIC_API_KEY=
-LLM_MODEL=claude-sonnet-5-5
-LLM_MODEL_FAST=claude-haiku-5-5
-# Leave false unless you confirmed (Phase 0) that the pinned SDK and model accept temperature
-LLM_SEND_TEMPERATURE=false
-PRICE_IN_PER_MTOK=0
-PRICE_OUT_PER_MTOK=0
-PRICE_FAST_IN_PER_MTOK=0
-PRICE_FAST_OUT_PER_MTOK=0
-TAVILY_API_KEY=
-SERPAPI_API_KEY=
-# Docker Compose overrides this to "postgres"; use localhost when running Python on your machine
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-POSTGRES_DB=research
-POSTGRES_USER=research
-POSTGRES_PASSWORD=change-me
-API_KEY=change-me-long-random
-# sentence_transformers = real model (pip install -e ".[embeddings]"); hash = offline fake for tests/demos
-EMBEDDING_BACKEND=sentence_transformers
-EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
-FAISS_INDEX_PATH=/data/faiss/internal.index
-CHUNK_SIZE_TOKENS=250
-CHUNK_OVERLAP_TOKENS=40
-TOP_K_PER_SUBQUERY=8
-MAX_SUBQUERIES=5
-MIN_INDEPENDENT_SOURCES=2
-MAX_CLAIMS=60
-EXTRACT_CHUNKS_PER_CALL=10
-MAX_CLAIM_CLUSTERS=25
-JUDGE_CLUSTERS_PER_CALL=5
-CRITIQUE_PASS_THRESHOLD=0.80
-MAX_REVISIONS=3
-MIN_SCORE_GAIN=0.01
-RUN_TIMEOUT_SECONDS=600
-RUN_MAX_COST_USD=1.00
-RATE_LIMIT_PER_MINUTE=10
-MAX_CONCURRENT_RUNS=2
-MAX_QUEUED_RUNS=5
-MAX_UPLOAD_MB=10
-ALLOW_QUERY_API_KEY=false
-TRACE_FULL_PROMPTS=false
-LOG_LEVEL=INFO
-```
-Confirm model IDs and prices on Anthropic's docs before benchmarking. `.env` is git-ignored; `.env.example` has **no real secrets**.
+The repo's [`.env.example`](../.env.example) is the reference: every setting with a safe default and a comment where
+it matters. Groq free tier: keep `LLM_TPM_LIMIT=8000` (per-minute throttle) and `RUN_TIMEOUT_SECONDS=3600`.
+`.env` is git-ignored and excluded from Docker builds (`.dockerignore`); the containers get it at run time via `env_file`.
 
-## 5. Docker Compose
+## 5. Docker Compose ([`docker-compose.yml`](../docker-compose.yml))
 
-```yaml
-services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks: [research_net]          # no published port by default
+| Service | Image | Port | Data |
+|---|---|---|---|
+| `postgres` | `postgres:16-alpine`, schema applied on first start | not published | `pg_data` |
+| `api` | `docker/api.Dockerfile` | 8000 | `faiss_data` → `/data/faiss`, `hf_cache` → `/data/hf_cache` |
+| `dashboard` | `docker/dashboard.Dockerfile` | 8501 | none (talks only to `http://api:8000`) |
 
-  api:
-    build: { context: ., dockerfile: docker/api.Dockerfile }
-    env_file: .env
-    environment: { POSTGRES_HOST: postgres, HF_HOME: /data/hf_cache }
-    ports: ["8000:8000"]
-    volumes:
-      - faiss_data:/data/faiss
-      - hf_cache:/data/hf_cache
-    depends_on: { postgres: { condition: service_healthy } }
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 90s
-    restart: unless-stopped
-    networks: [research_net]
+- Project name `researchagent-stack`, so the full stack never replaces the dev database container from
+  `docker-compose.dev.yml` (project `researchagent`, port 5432). Both can run at once.
+- Healthchecks: Postgres `pg_isready`; API `/health` (database + FAISS consistent with the DB); dashboard
+  `/_stcore/health`. The API waits for a healthy database, the dashboard for a healthy API.
+- **Named volumes** (not Windows bind mounts): faster, no permission issues. One API worker: the event bus, rate
+  limiter and run queue live in-process.
 
-  dashboard:
-    build: { context: ., dockerfile: docker/dashboard.Dockerfile }
-    environment: { API_BASE_URL: http://api:8000, API_KEY: ${API_KEY} }
-    ports: ["8501:8501"]
-    depends_on: { api: { condition: service_healthy } }
-    restart: unless-stopped
-    networks: [research_net]
+## 6. Dockerfiles
 
-volumes: { pg_data: {}, faiss_data: {}, hf_cache: {} }
-networks: { research_net: {} }
-```
-Use **named volumes** (not Windows bind mounts) for Postgres/FAISS: faster and no permission issues. Single API worker: the `EventBus` and rate limiter are in-process. The API runs as non-root `app`, so the model cache lives at `/data/hf_cache`, not `/root/.cache` (which `app` cannot read). An empty named volume is initialised from the image's contents on first mount, so the pre-downloaded model and the `chown` carry over.
-
-## 6. Dockerfiles (outline)
-
-**`docker/api.Dockerfile`:** `python:3.11-slim` (pinned) → install **CPU-only torch** from `https://download.pytorch.org/whl/cpu` (keeps the image small) → install deps from `pyproject.toml` → create non-root user `app` → `mkdir -p /data/faiss /data/hf_cache && chown -R app /data` → `ENV HF_HOME=/data/hf_cache` → `USER app` → pre-download the embedding model → copy source → `EXPOSE 8000` → `CMD uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 1`.
-**`docker/dashboard.Dockerfile`:** `python:3.11-slim` → `pip install streamlit httpx pandas` → copy `dashboard/` → non-root → `CMD streamlit run app.py --server.port 8501 --server.address 0.0.0.0`.
-Both: `.dockerignore` excludes `.env`, `.git`, `data/`, `__pycache__`, tests; pin base-image versions; keep scripts/Dockerfiles in **LF** line endings.
+- Base `python:3.11.18-slim-bookworm`, pinned by digest. Both images run as non-root user `app` (uid 10001).
+- **API:** pip and setuptools upgraded → CPU-only torch from `download.pytorch.org/whl/cpu` → dependencies read from
+  `pyproject.toml` (installed before the source is copied, so code changes rebuild in seconds) → `/data/faiss` and
+  `/data/hf_cache` owned by `app` → MiniLM pre-downloaded into `HF_HOME=/data/hf_cache` (an empty named volume is
+  filled from the image on first mount) → source → `uvicorn api.main:app --workers 1`.
+- **Dashboard:** only `streamlit` and `httpx`, plus `dashboard/` and the demo seed file.
+- `.gitattributes` keeps Dockerfiles, shell scripts and YAML in LF line endings.
 
 ## 7. Everyday commands
 
@@ -176,40 +101,15 @@ Get-Content backup_YYYYMMDD.dump -AsByteStream | docker compose exec -T postgres
 ```
 (Use `cmd /c "... > file"` or run inside WSL if PowerShell re-encodes the dump.) After a restore, call `POST /documents/reindex`.
 
-## 9. CI/CD (`.github/workflows/ci.yml`)
+## 9. CI/CD ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
 
-```yaml
-name: ci
-on: [push, pull_request]
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env: { POSTGRES_DB: research, POSTGRES_USER: research, POSTGRES_PASSWORD: ci }
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U research" --health-interval 5s --health-timeout 3s --health-retries 10
-    env:
-      POSTGRES_HOST: localhost
-      POSTGRES_PASSWORD: ci
-      ANTHROPIC_API_KEY: test
-      TAVILY_API_KEY: test
-      API_KEY: ci-key
-      EMBEDDING_BACKEND: hash      # CI installs .[dev] without the embeddings extra
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.11", cache: pip }
-      - run: pip install -e ".[dev]"
-      - run: psql postgresql://research:ci@localhost/research -f db/schema.sql
-      - run: ruff check .
-      - run: mypy agents graph tools schemas services
-      - run: pytest -q --cov=agents --cov=tools --cov=graph --cov-fail-under=80
-      - run: pip-audit
-```
-CI makes **no real LLM/search calls**. Optional job: build both Docker images. Secrets only in GitHub Actions secrets, never in the repo. Release: tag `v1.0.0` after the checklist below.
+On every push and pull request: Ubuntu, Python 3.11, a Postgres 16 service container, `EMBEDDING_BACKEND=hash` (CI
+installs `.[dev]` without PyTorch). Steps: upgrade pip and setuptools (Python 3.11 ships versions with known CVEs) →
+`pip install -e ".[dev]"` → apply `db/schema.sql` → `ruff check .` → `mypy api agents graph tools schemas services
+dashboard config.py` → `pytest` with coverage ≥ 65 % (raised to 80 % in Phase 15) → `pip-audit`.
+CI makes **no LLM or search calls** (`live` tests are deselected); read-endpoint and dashboard tests load the recorded
+real run from `db/seed/`. Secrets only in GitHub Actions secrets, never in the repo. Release: tag `v1.0.0` after the
+checklist below.
 
 ## 10. Release checklist
 

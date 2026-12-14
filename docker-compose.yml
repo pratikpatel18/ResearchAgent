@@ -1,0 +1,57 @@
+# Full stack: docker compose up -d --build  ->  dashboard http://localhost:8501, API http://localhost:8000
+# Own project name, so it never touches the dev database container (docker-compose.dev.yml, project "researchagent").
+name: researchagent-stack
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-research}
+      POSTGRES_USER: ${POSTGRES_USER:-research}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-research} -d ${POSTGRES_DB:-research}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped   # no published port: only the API reaches it
+
+  api:
+    build: { context: ., dockerfile: docker/api.Dockerfile }
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      FAISS_INDEX_PATH: /data/faiss/internal.index
+      HF_HOME: /data/hf_cache
+    ports: ["8000:8000"]
+    volumes:
+      - faiss_data:/data/faiss
+      - hf_cache:/data/hf_cache
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
+
+  dashboard:
+    build: { context: ., dockerfile: docker/dashboard.Dockerfile }
+    environment:
+      DASHBOARD_API_URL: http://api:8000
+      API_KEY: ${API_KEY:?set API_KEY in .env}
+    ports: ["8501:8501"]
+    depends_on: { api: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes: { pg_data: {}, faiss_data: {}, hf_cache: {} }
