@@ -2,7 +2,10 @@
 # Excluded on purpose: every topic already run while building and tuning the system (checked against the dev database:
 # Notion/Coda, "top 3 SaaS analytics competitors", Mixpanel/Amplitude/Heap, Linear/Jira/Asana, the EU AI Act).
 # difficulty: easy = well covered on the web · medium = some gaps or plan changes · hard = usage-based, fast-moving or
-# sparse, conflicts likely. baseline: true = one of the 3 questions also done by hand with a stopwatch (§3 step 3).
+# sparse, conflicts likely.
+# Cut from 15 to 9 (3 per report type) on 2026-12-15 to fit Groq's free-tier daily limit, decided before any result
+# was used: q04-q09 (HubSpot/Salesforce, Figma/Sketch/Penpot, Mailchimp/Brevo/Klaviyo, Vercel/Netlify/Cloudflare,
+# Snowflake/Databricks/BigQuery, OpenAI/Anthropic/Gemini API) were removed; the remaining ids are unchanged. baseline: true = one of the 3 questions also done by hand with a stopwatch (§3 step 3).
 queries:
   - {id: q01, report_type: competitor_brief, difficulty: medium, baseline: true,
      query: "Compare 2026 pricing of Monday.com, ClickUp and Trello"}
@@ -10,18 +13,6 @@ queries:
      query: "Compare 2026 pricing plans of Slack, Microsoft Teams and Google Chat"}
   - {id: q03, report_type: competitor_brief, difficulty: easy,
      query: "Compare 2026 pricing of Zoom, Google Meet and Webex for small businesses"}
-  - {id: q04, report_type: competitor_brief, difficulty: easy,
-     query: "Compare 2026 pricing of HubSpot CRM and Salesforce Sales Cloud"}
-  - {id: q05, report_type: competitor_brief, difficulty: medium,
-     query: "Compare 2026 pricing of Figma, Sketch and Penpot"}
-  - {id: q06, report_type: competitor_brief, difficulty: medium,
-     query: "Compare 2026 pricing of Mailchimp, Brevo and Klaviyo"}
-  - {id: q07, report_type: competitor_brief, difficulty: medium,
-     query: "Compare 2026 pricing of Vercel, Netlify and Cloudflare Pages"}
-  - {id: q08, report_type: competitor_brief, difficulty: hard,
-     query: "Compare 2026 pricing of Snowflake, Databricks and Google BigQuery"}
-  - {id: q09, report_type: competitor_brief, difficulty: hard,
-     query: "Compare 2026 API pricing of OpenAI, Anthropic and Google Gemini models"}
   - {id: q10, report_type: sales_call_prep, difficulty: medium, baseline: true,
      query: "Research Freshworks: funding, recent news, likely pain points"}
   - {id: q11, report_type: sales_call_prep, difficulty: medium,

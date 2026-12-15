@@ -18,13 +18,13 @@ Report **both** first-pass rate and final pass rate; hiding the first one would 
 
 ## 2. Benchmark set
 
-15–20 queries in `benchmarks/queries.yaml`, written **before** running and not tuned afterwards.
+9 queries in `benchmarks/queries.yaml` (3 per report type), written **before** running and not tuned afterwards. The plan was 15–20; it was cut to 9 before any result was used, because Groq's free tier fits about 3 runs a day. The claim spot-check and the speed-up need no more runs; only the pass-rate interval gets wider.
 
 | Type | Count | Example |
 |---|---|---|
-| `competitor_brief` | ≈ 12 | "Compare pricing changes of Mixpanel, Amplitude and Heap in 2026" |
-| `sales_call_prep` | ≈ 4 | "Research Freshworks: funding, recent news, likely pain points" |
-| `regulatory_summary` | ≈ 3 | "Summarise key obligations of India's DPDP Act for SaaS vendors" |
+| `competitor_brief` | 3 | "Compare pricing changes of Mixpanel, Amplitude and Heap in 2026" |
+| `sales_call_prep` | 3 | "Research Freshworks: funding, recent news, likely pain points" |
+| `regulatory_summary` | 3 | "Summarise key obligations of India's DPDP Act for SaaS vendors" |
 
 Mix easy (well-covered) and hard (sparse/conflicting) topics. Record the date of the run: web content changes.
 

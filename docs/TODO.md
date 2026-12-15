@@ -380,16 +380,17 @@ come from GitHub's per-step results (full logs need a login). Old commits keep t
 - [ ] `/health` < 300 ms while a run executes: 30 checks so far (29 during run `53ac1f2f`, max 41 ms; 1 during `3c3c9581`, 11 ms); a full-run series is still to measure
 - **Gate:** all security tests green ✅; checklist 26/27 (the `/health`-during-a-run check needs a real run); README states what data leaves the machine ✅
 
-## Phase 17: Benchmark and evaluation (4 days) 🟡 tooling and question set done; runs not started
-- [x] 15 queries in `benchmarks/queries.yaml` (9 competitor, 3 sales-call, 3 regulatory; easy/medium/hard), written before
-  any run. Three first drafts were replaced because the dev database showed they had been run while tuning
-  (Mixpanel/Amplitude/Heap, Linear/Jira/Asana, EU AI Act); none of the 15 has a prior run in either database
+## Phase 17: Benchmark and evaluation (4 days) 🟡 tooling and question set done; runs in progress
+- [x] 15 queries in `benchmarks/queries.yaml`, written before any run, then cut to **9** (3 per type: q01–q03, q10–q15)
+  on 2026-12-15 to fit the free tier, before any result was used. Three first drafts were replaced because the dev database showed they had been run while tuning
+  (Mixpanel/Amplitude/Heap, Linear/Jira/Asana, EU AI Act); none of them has a prior run in either database
 - [x] Config freeze: the benchmark stores code commit (last commit touching the pipeline), prompt versions, models and
   thresholds; a resume on a different config is refused; uncommitted pipeline changes block a start
 - [ ] Tag the frozen commit
 - [x] `benchmarks/run_benchmark.py`: sequential, resumable across days (`--resume`, `--max-runs`); a run stopped by
   Groq's daily cap is not recorded and re-runs next time; every other outcome, failures included, is recorded
-- [ ] Run all 15 for real (~3 a day on the free tier: about 5 days); keep the DB dump (`pg_dump`)
+- [ ] Run all 9 for real (~3 a day on the free tier: about 3 days); keep the DB dump (`pg_dump`). A first benchmark
+  (`7a06b6e4`, 15 questions) was cancelled after 1 completed run when the set was cut; its results are not used
 - [ ] Time 3 manual baselines (q01, q10, q13) **before** reading their pipeline output; record with `--baseline`
 - [x] `benchmarks/spot_check.py`: fixed-seed stratified sample (≥ 10 per status, 50 total) to CSV, import labels to
   `claim_labels`; the CSV shows the claim and its supporting passages, not the model's rationale
