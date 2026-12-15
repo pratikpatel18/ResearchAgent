@@ -27,7 +27,9 @@ services:
       POSTGRES_PORT: "5432"
       FAISS_INDEX_PATH: /data/faiss/internal.index
       HF_HOME: /data/hf_cache
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]   # this machine only; see DEPLOYMENT.md before exposing it
+    read_only: true                 # writable: the two volumes and /tmp only
+    tmpfs: [/tmp]
     volumes:
       - faiss_data:/data/faiss
       - hf_cache:/data/hf_cache
@@ -45,7 +47,9 @@ services:
     environment:
       DASHBOARD_API_URL: http://api:8000
       API_KEY: ${API_KEY:?set API_KEY in .env}
-    ports: ["8501:8501"]
+    ports: ["127.0.0.1:8501:8501"]
+    read_only: true
+    tmpfs: [/tmp]
     depends_on: { api: { condition: service_healthy } }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=4)"]

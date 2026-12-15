@@ -13,17 +13,20 @@ print('\n'.join(p['dependencies'] + p['optional-dependencies']['embeddings']))" 
 RUN useradd --create-home --uid 10001 app && mkdir -p /data/faiss /data/hf_cache && chown -R app /data
 USER app
 RUN python -c "from sentence_transformers import SentenceTransformer as S; S('sentence-transformers/all-MiniLM-L6-v2')"
-COPY --chown=app config.py ./
-COPY --chown=app agents agents
-COPY --chown=app api api
-COPY --chown=app config config
-COPY --chown=app db db
-COPY --chown=app graph graph
-COPY --chown=app prompts prompts
-COPY --chown=app schemas schemas
-COPY --chown=app scripts scripts
-COPY --chown=app services services
-COPY --chown=app tools tools
+# the model is baked in above: never contact the Hugging Face Hub at run time
+ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+# source is owned by root: the app user can read it but never change it
+COPY config.py ./
+COPY agents agents
+COPY api api
+COPY config config
+COPY db db
+COPY graph graph
+COPY prompts prompts
+COPY schemas schemas
+COPY scripts scripts
+COPY services services
+COPY tools tools
 EXPOSE 8000
 # one worker: the event bus, rate limiter and run queue live in this process
 CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

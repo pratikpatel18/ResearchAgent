@@ -57,6 +57,10 @@ it matters. Groq free tier: keep `LLM_TPM_LIMIT=8000` (per-minute throttle) and 
   `docker-compose.dev.yml` (project `researchagent`, port 5432). Both can run at once.
 - Healthchecks: Postgres `pg_isready`; API `/health` (database + FAISS consistent with the DB); dashboard
   `/_stcore/health`. The API waits for a healthy database, the dashboard for a healthy API.
+- Published ports are bound to `127.0.0.1` (this machine only). Before exposing the API on a network: set strong
+  `API_KEY` and `POSTGRES_PASSWORD`, put TLS in front, and consider `docs_url=None` (SECURITYCHECK.md §6).
+- `api` and `dashboard` run with a read-only root filesystem and an in-memory `/tmp`; the code is owned by root, so
+  the `app` user can write only the data volumes. The API image runs offline from Hugging Face (`HF_HUB_OFFLINE=1`).
 - **Named volumes** (not Windows bind mounts): faster, no permission issues. One API worker: the event bus, rate
   limiter and run queue live in-process.
 

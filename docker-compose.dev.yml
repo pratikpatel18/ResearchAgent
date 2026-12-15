@@ -5,7 +5,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-research}
       POSTGRES_USER: ${POSTGRES_USER:-research}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    ports: ["5432:5432"]   # dev only; the full stack does not publish this
+    ports: ["127.0.0.1:5432:5432"]   # dev only, this machine only; the full stack does not publish this
     volumes:
       - pg_dev:/var/lib/postgresql/data
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro

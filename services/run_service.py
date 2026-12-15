@@ -1,6 +1,7 @@
 """Run lifecycle: submit (queued) -> execute in a background task (running) -> completed/failed/cancelled.
 Up to MAX_CONCURRENT_RUNS execute at once and MAX_QUEUED_RUNS wait; beyond that submit raises TooManyRuns (API: 429)."""
 import asyncio
+import logging
 import uuid
 from typing import Any
 
@@ -16,7 +17,10 @@ from services import trace_service as ts
 from services.embed_service import Embedder, get_embedder, token_counter
 from services.events import EventBus
 from services.llm_client import LLMClient, make_db_recorder
+from services.logging_setup import run_id_var
 from tools.web_search import WebSearcher
+
+log = logging.getLogger(__name__)
 
 
 class TooManyRuns(Exception):
@@ -114,9 +118,11 @@ class RunService:
             "run_max_cost_usd": min(o.max_cost_usd, self.settings.run_max_cost_usd)})
 
     async def _execute(self, rid: uuid.UUID, query: str, rtype: str, o: ResearchOptions) -> None:
+        run_id_var.set(str(rid))  # this task's own context: every log line of the run carries its id
         try:
             async with self._sem:
                 self._started.add(rid)
+                log.info("run started (%s)", rtype)
                 await self.bus.publish(rid, "run_started", {"run_id": str(rid), "query": query, "config": o.model_dump()})
                 st = self._effective(o)
                 llm = await asyncio.to_thread(LLMClient, st, recorder=make_db_recorder(self.sm, rid))  # ~0.6 s to build
@@ -150,6 +156,7 @@ class RunService:
             run = await ts.get_run(s, rid)
         if not run:
             return
+        log.info("run finished: %s/%s %s", run["status"], run["outcome"], run["error_code"] or "")
         if run["error_code"]:
             await self.bus.publish(rid, "error", {"code": run["error_code"], "message": run["error_message"]})
         await self.bus.publish(rid, "run_finished", {

@@ -5,6 +5,8 @@ import uuid
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.logging_setup import redact, redact_json
+
 
 async def create_run(
     s: AsyncSession, query: str, report_type: str = "competitor_brief",
@@ -81,7 +83,8 @@ async def close_trace(
             "WHERE id = :id RETURNING duration_ms"
         ),
         {"id": trace_id, "st": status, "o": json.dumps(output_summary, default=str),
-         "tc": json.dumps(tool_calls, default=str), "ti": tokens_in, "to_": tokens_out, "c": cost_usd, "e": error},
+         "tc": json.dumps(tool_calls, default=str), "ti": tokens_in, "to_": tokens_out, "c": cost_usd,
+         "e": redact(error) if error else error},
     )
     await s.commit()
     return int(r.scalar_one())
@@ -95,7 +98,7 @@ async def insert_event(s: AsyncSession, run_id: uuid.UUID, event: str, data: dic
             "INSERT INTO run_events (run_id, seq, event, data) SELECT :r, COALESCE(MAX(seq), 0) + 1, :e, "
             "CAST(:d AS jsonb) FROM run_events WHERE run_id = :r RETURNING seq"
         ),
-        {"r": run_id, "e": event, "d": json.dumps(data, default=str)},
+        {"r": run_id, "e": event, "d": redact_json(json.dumps(data, default=str))},
     )
     await s.commit()
     return int(r.scalar_one())
@@ -242,7 +245,7 @@ async def finish_run(s: AsyncSession, run_id: uuid.UUID, status: str, outcome: s
              "completed_at = now(), "
              "duration_ms = CASE WHEN started_at IS NULL THEN NULL "
              "ELSE (extract(epoch FROM (now() - started_at)) * 1000)::int END WHERE id = :id"),
-        {"id": run_id, "st": status, "oc": outcome, "ec": error_code, "em": error_message, "fs": final_score,
-         "p": passed, "it": iterations, "w": json.dumps(warnings, default=str), "ti": tokens_in, "to_": tokens_out,
+        {"id": run_id, "st": status, "oc": outcome, "ec": error_code, "em": redact(error_message) if error_message else error_message, "fs": final_score,
+         "p": passed, "it": iterations, "w": redact_json(json.dumps(warnings, default=str)), "ti": tokens_in, "to_": tokens_out,
          "c": cost_usd})
     await s.commit()

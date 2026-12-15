@@ -6,7 +6,7 @@ WORKDIR /app
 RUN pip install --upgrade pip setuptools && pip install "streamlit>=1.50" "httpx>=0.27"
 RUN useradd --create-home --uid 10001 app
 USER app
-COPY --chown=app dashboard dashboard
-COPY --chown=app db/seed db/seed
+COPY dashboard dashboard
+COPY db/seed db/seed
 EXPOSE 8501
 CMD ["streamlit", "run", "dashboard/app.py", "--server.port", "8501", "--server.address", "0.0.0.0", "--server.headless", "true"]

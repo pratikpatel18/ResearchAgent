@@ -12,6 +12,7 @@ from api.deps import RateLimiter, hash_key
 from api.routers import documents, health, metrics, research, run_extras
 from config import Settings, get_settings
 from services.document_service import DocumentService
+from services.logging_setup import setup_logging
 from services.run_service import RunService
 from tools.faiss_retriever import FaissRetriever
 
@@ -25,6 +26,7 @@ def create_app(settings: Settings | None = None, service: RunService | None = No
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         s = settings or get_settings()
+        setup_logging(s.log_level)
         svc = service or RunService.create(s)  # warm(): loads the embedding model and tokenizer once
         app.state.settings, app.state.service, app.state.sessionmaker = s, svc, svc.sm
         app.state.limiter, app.state.warm = RateLimiter(), True

@@ -19,6 +19,7 @@ from sqlalchemy import text
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_exponential_jitter
 
 from config import Settings
+from services.logging_setup import redact
 
 T = TypeVar("T", bound=BaseModel)
 Tier = Literal["main", "fast"]
@@ -481,8 +482,9 @@ def make_db_recorder(sessionmaker: Any, run_id: uuid.UUID, trace_id: Callable[[]
                     ":latency_ms, :cost_usd, :success, :error)"
                 ),
                 {"run_id": run_id, "trace_id": trace_id(), "latency_ms": row.get("latency_ms"),
+                 "error": redact(row["error"]) if row["error"] else None,
                  **{k: row[k] for k in ("purpose", "model", "temperature", "prompt_tokens",
-                                         "completion_tokens", "cost_usd", "success", "error")}},
+                                         "completion_tokens", "cost_usd", "success")}},
             )
             await s.commit()
 

@@ -14,7 +14,7 @@ from schemas.report_schema import (
     SynthesisOutput,
 )
 from services import trace_service
-from services.logging_setup import JsonFormatter, redact, run_id_var
+from services.logging_setup import JsonFormatter, redact, run_id_var, setup_logging
 
 
 # ---------- config ----------
@@ -110,6 +110,22 @@ def test_fake_api_key_never_in_logs():
     for s in secrets[:2]:
         assert s not in out
     assert secrets[2] not in redact(f"token {secrets[2]}")
+
+
+def test_groq_key_and_a_query_string_key_are_redacted_also_in_uvicorn_access_logs():
+    groq = "gsk_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0"
+    assert groq not in redact(f"401 for {groq}")
+    setup_logging("INFO")
+    setup_logging("INFO")  # idempotent: one JSON handler, one filter
+    assert sum(isinstance(h.formatter, JsonFormatter) for h in logging.getLogger().handlers) == 1
+    from uvicorn.logging import AccessFormatter
+
+    access = logging.getLogger("uvicorn.access")
+    rec = access.makeRecord("uvicorn.access", logging.INFO, "f", 1, '%s - "%s %s HTTP/%s" %d',  # uvicorn's own shape
+                            ("127.0.0.1:5000", "GET", "/research/x/stream?api_key=very-secret-value", "1.1", 200), None)
+    assert all(f.filter(rec) for f in access.filters)
+    line = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False).format(rec)
+    assert "very-secret-value" not in line and "/research/x/stream" in line and "200" in line
 
 
 def test_run_id_in_log_and_password_redacted():

@@ -360,11 +360,21 @@ Fixed: pip and setuptools upgraded in CI (run 30); seeded real run for the read-
 delete test (run 28); coverage split D-025 (run 32). Only the Phase 10 and Phase 11 commits were reproduced; the other causes
 come from GitHub's per-step results (full logs need a login). Old commits keep their ❌: re-running them uses their old CI file.
 
-## Phase 16: Security hardening (2 days)
-- [ ] Walk through [SECURITYCHECK.md](SECURITYCHECK.md) and tick every box
-- [ ] Automate: injection fixture, SSRF cases, auth, rate limit, log secret scan, upload abuse
-- [ ] Secret scan of git history; rotate any key that was ever exposed
-- **Gate:** all security tests green; checklist fully ticked; README states what data leaves the machine
+## Phase 16: Security hardening (2 days) 🟡 checklist walked, 2 owner items and 1 live check left
+- [x] Walked through [SECURITYCHECK.md](SECURITYCHECK.md): 25 of 27 boxes ticked, each with its evidence
+- [x] Automated: `tests/integration/test_security.py` (every route needs a key, CORS, oversized query, binary upload
+  and path-like filename, canary secrets searched in logs/responses/stored rows of a run, provider key and org-id
+  redaction at every DB write); `tests/live/test_injection_live.py` (passed on real Groq 2026-12-15); SSRF, auth,
+  rate limit and upload limits were already tested
+- [x] Git history scanned (36 commits): no real provider key ever committed, `.env` never committed
+- [x] Fixed: logging setup was never called (no JSON logs, no redaction at run time); uvicorn access log now redacts a
+  key in the URL; Groq keys and org ids redacted in logs and in stored error text; ports bound to 127.0.0.1;
+  containers read-only with root-owned code; API container runs offline from Hugging Face; README data-flow section;
+  90-day retention documented
+- [ ] Owner: replace the `.env.example` placeholder values still used for `API_KEY` and `POSTGRES_PASSWORD` (public in the repo)
+- [ ] Owner's choice: scrub the Groq org id from 79 rows written before the fix (18 runs, 11 events, 50 LLM-call errors)
+- [ ] `/health` < 300 ms while a run executes (with the next real run)
+- **Gate:** all security tests green ✅; checklist fully ticked (2 owner items open); README states what data leaves the machine ✅
 
 ## Phase 17: Benchmark and evaluation (4 days)
 - [ ] Write 15–20 queries in `benchmarks/queries.yaml` **before** running; freeze code and prompt versions; tag the commit

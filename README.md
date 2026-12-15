@@ -59,6 +59,19 @@ Query ─▶ Retrieval ─▶ Verification ─▶ Synthesis ─▶ Critique ─�
 
 Dev environment: Windows 11 · VS Code · PowerShell · Docker Desktop (WSL2).
 
+## What data leaves your machine
+
+| Sent to | What | When |
+|---|---|---|
+| **Groq** (LLM) | Your question; passages from web pages **and from your uploaded internal documents**; the claims and report drafts built from them | Every run |
+| **Tavily** (search; SerpAPI only if configured) | The search sub-queries written from your question | Every run that uses web search |
+| **Hugging Face** | Nothing about you: the embedding model is downloaded when the image is built; the container runs offline (`HF_HUB_OFFLINE=1`). A local, non-Docker start may still check the Hub for the model | Image build |
+
+Everything else stays local: runs, reports, traces, uploaded files and their vectors live in your PostgreSQL and FAISS.
+Do not upload documents you may not share with these providers, or turn off **Use internal documents** for a run.
+API keys never leave the machine except to their own provider, and logs redact them. Retention and the threat model:
+[`docs/SECURITYCHECK.md`](docs/SECURITYCHECK.md).
+
 ## 5. Quick start (Windows / PowerShell)
 
 ```powershell
