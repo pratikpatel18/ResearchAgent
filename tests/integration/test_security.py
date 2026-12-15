@@ -81,9 +81,12 @@ async def test_no_secret_reaches_logs_responses_or_the_database_during_a_run(env
     canary = {"tavily_api_key": f"tvly-canary-{uuid.uuid4().hex}", "serpapi_api_key": f"serp-canary-{uuid.uuid4().hex}",
               "gemini_api_key": f"gem-canary-{uuid.uuid4().hex}"}
     caplog.set_level(logging.DEBUG)
+    canary["api_key"] = f"apikey-canary-{uuid.uuid4().hex}"  # the env key the app seeds as its first API key
     c, app = await client(**{k: SecretStr(v) for k, v in canary.items()})
     raw_key = await make_key()
-    secrets = [*canary.values(), raw_key, app.state.settings.postgres_password.get_secret_value()]
+    db_password = app.state.settings.postgres_password.get_secret_value()
+    # a short password (CI's is "ci") also occurs inside ordinary words ("pricing"), so it cannot be searched for
+    secrets = [*canary.values(), raw_key, *([db_password] if len(db_password) >= 8 else [])]
     h = {"X-API-Key": raw_key}
     bodies = [await c.post("/research", json=GOOD, headers=h)]
     rid = bodies[0].json()["run_id"]
