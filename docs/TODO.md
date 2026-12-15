@@ -345,6 +345,21 @@ API (`DASHBOARD_API_URL`, default http://localhost:8000; key from `API_KEY` or `
 - [ ] Live coverage of the four LLM agent classes: run the command above when Groq has a fresh daily budget (needs 4–6 runs)
 - **Gate:** CI green on a fresh push ✅ (since `87ba169`) and on a pull request (not yet: needs a branch and a PR)
 
+### CI history before Phase 13 (checked 2026-12-15)
+Runs 1–29 on GitHub all failed; runs 30+ (Phase 13 onwards) pass. Commit `af48f5a`'s message says "all 27 earlier runs
+failed at pytest": that is **wrong**, corrected here (pushed history is not rewritten).
+
+| Runs | Phases | Failing step | Tests themselves |
+|---|---|---|---|
+| 1–11 | 2.5 → 7 | pip-audit: the runner's own old `pip`/`setuptools` | passed (pytest, ruff, mypy green) |
+| 12–22 | fake-LLM removal (`51cf6b9`) → Phase 10 | pytest: coverage under 80 % | passed: Phase 10 (`327196f`) reproduced locally, 217 passed, 0 failed, coverage 66 % |
+| 23–27 | 11 → 12 | pytest: coverage, plus real failures | Phase 11 (`6a17966`) reproduced: 230 passed, **1 failed** (metrics test on CI's empty DB), **7 skipped** (needed a real run), coverage 68 %; Phase 12 also had the delete test that needed MiniLM |
+| 28–29 | CI fixes | pip-audit (`setuptools` 65.5 on Python 3.11) | passed |
+
+Fixed: pip and setuptools upgraded in CI (run 30); seeded real run for the read-endpoint tests (run 28); embedder-agnostic
+delete test (run 28); coverage split D-025 (run 32). Only the Phase 10 and Phase 11 commits were reproduced; the other causes
+come from GitHub's per-step results (full logs need a login). Old commits keep their ❌: re-running them uses their old CI file.
+
 ## Phase 16: Security hardening (2 days)
 - [ ] Walk through [SECURITYCHECK.md](SECURITYCHECK.md) and tick every box
 - [ ] Automate: injection fixture, SSRF cases, auth, rate limit, log secret scan, upload abuse
