@@ -323,7 +323,11 @@ API (`DASHBOARD_API_URL`, default http://localhost:8000; key from `API_KEY` or `
   - [x] Seed loaded with `docker compose exec api python -m scripts.seed_demo_data`; a document uploaded (FAISS file written to its volume)
   - [x] Data survives `down` + `up`: the run, the document and the FAISS vector (consistent with the DB) are all still there
   - [x] Dashboard code against the containerised API: every page renders, the demo run opens all 7 tabs, "Passed at revision 2"
-  - [ ] A real run submitted from the UI at :8501 (needs a fresh Groq daily budget: about 100k tokens on gpt-oss-120b)
+  - [x] A real run submitted from the dashboard form at :8501 (2026-12-15, `3c3c9581`): completed best effort 0.739
+    (0.660 → 0.674 → 0.739, no revision passed), 14 verified / 8 low-confidence / 6 conflicting claims, MD and DOCX
+    export OK. 101 min and 137k tokens: 25 judge calls averaging 3.6 min each (free-tier limits, not confirmed from
+    logs). The first try (`53ac1f2f`) failed INSUFFICIENT_EVIDENCE: the question names no companies, so it was searched
+    word for word; fixed by retrieval prompt v1.1 (name the likely entities, one sub-query each, plus a check)
   - [x] Backup/restore dry run: `pg_dump -Fc` (Git Bash redirect, binary-safe) restored into a scratch DB with the same counts (1 run, 15 claims, 1 document, 17 chunks)
   - [ ] Clean-machine test following [DEPLOYMENT.md](DEPLOYMENT.md) (another PC, or a fresh clone with Docker's build cache cleared)
 - **Gate:** `docker compose down -v && docker compose up -d --build` works ✅; UI at :8501 submits a run (pending, Groq quota); data survives `down` and `up` ✅
@@ -373,7 +377,7 @@ come from GitHub's per-step results (full logs need a login). Old commits keep t
   90-day retention documented
 - [x] `.env` placeholders for `API_KEY` and `POSTGRES_PASSWORD` replaced; DB role password changed in the dev and stack databases; the placeholder API key revoked (401 `KEY_REVOKED`)
 - [x] Groq org id scrubbed from the 111 rows written before the fix (runs, warnings, events, traces, LLM-call errors)
-- [ ] `/health` < 300 ms while a run executes (with the next real run)
+- [ ] `/health` < 300 ms while a run executes: 30 checks so far (29 during run `53ac1f2f`, max 41 ms; 1 during `3c3c9581`, 11 ms); a full-run series is still to measure
 - **Gate:** all security tests green ✅; checklist 26/27 (the `/health`-during-a-run check needs a real run); README states what data leaves the machine ✅
 
 ## Phase 17: Benchmark and evaluation (4 days)
