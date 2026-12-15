@@ -29,6 +29,7 @@ async def test_202_fast_with_links_and_422_for_a_short_query(env):
     client, make_key, _ = env
     c, _ = await client()
     h = {"X-API-Key": await make_key()}
+    assert (await c.get("/research", headers=h)).status_code == 200  # warm the DB pool: time the endpoint, not the first connect
     t0 = time.perf_counter()
     r = await c.post("/research", json=GOOD, headers=h)
     assert time.perf_counter() - t0 < 0.5 and r.status_code == 202, r.text

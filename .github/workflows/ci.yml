@@ -18,8 +18,8 @@ jobs:
       API_KEY: ci-key
       EMBEDDING_BACKEND: hash      # CI installs .[dev] without the embeddings extra
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.11", cache: pip }
       - run: python -m pip install --upgrade pip setuptools   # Python 3.11 ships pip and setuptools 65.5 with known CVEs that pip-audit (last step) reports
       - run: pip install -e ".[dev]"
@@ -28,5 +28,5 @@ jobs:
       - run: ruff check .
       - run: mypy api agents graph tools schemas services dashboard config.py
       # 65 = just under today's 68 %, so a drop fails CI; Phase 15 raises it to the 80 % target (docs/TODO.md)
-      - run: pytest -q --cov=agents --cov=tools --cov=graph --cov-fail-under=65
+      - run: pytest -q --cov=agents --cov=tools --cov=graph --cov-fail-under=80
       - run: pip-audit

@@ -51,3 +51,8 @@ line-length = 110
 [tool.mypy]
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
+
+[tool.coverage.run]
+# Offline gate (CI, 80 %). These four classes exist to call the LLM and only live tests reach them (no fake LLM,
+# D-022); their coverage is measured with `pytest -m live --cov=agents --cov-config=tests/live/coverage.ini`.
+omit = ["agents/retrieval_agent.py", "agents/verification_agent.py", "agents/synthesis_agent.py", "agents/critique_agent.py"]

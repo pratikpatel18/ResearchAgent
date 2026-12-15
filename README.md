@@ -1,12 +1,14 @@
 # 🧠 Multi-Agent Research & Report Generation System
 
+[![ci](https://github.com/pratikpatel18/ResearchAgent/actions/workflows/ci.yml/badge.svg)](https://github.com/pratikpatel18/ResearchAgent/actions/workflows/ci.yml)
+
 > An autonomous pipeline that takes a research question, gathers sources, **cross-verifies every claim**, writes a **fully cited report**, critiques its own draft and revises it, with no human writing the intermediate work.
 
 **Author:** Pratik Patel (`pratikpatel18`) · **Type:** Final-year B.Tech project / AI-ML engineering portfolio · **Status:** Documentation v1.1 (changes in `docs/CHANGELOG.md`) · **License:** MIT
 
 ---
 
-> **Build status:** Phase 2 (LLM client and tools) delivered. Next: Phase 2.5 (apply the v1.1 spec changes), then Phase 3 (BaseAgent + Retrieval Agent). See `RUN_PHASE_2.md` and `docs/TODO.md`.
+> **Build status:** Phases 0–14 built: agents, API, knowledge base, Streamlit dashboard and Docker Compose. Phase 15 (quality and coverage) in progress. Benchmark numbers come with Phase 17. See [`docs/TODO.md`](docs/TODO.md).
 
 ## 1. The problem in one minute
 
@@ -45,14 +47,14 @@ Query ─▶ Retrieval ─▶ Verification ─▶ Synthesis ─▶ Critique ─�
 | Layer | Technology |
 |---|---|
 | Orchestration | **LangGraph** (StateGraph with a conditional edge) |
-| LLM | **Claude** via Anthropic API (`claude-sonnet-5-5` main, `claude-haiku-5-5` fast; confirm IDs in Anthropic docs) |
+| LLM | **Groq** (`openai/gpt-oss-120b` main, `openai/gpt-oss-20b` fast), free-tier throttle built in |
 | Embeddings / vector store | `sentence-transformers` MiniLM (384-d) + **FAISS** `IndexFlatIP` |
 | Web search | **Tavily** (primary) · SerpAPI (fallback) |
 | Backend | **FastAPI** + Uvicorn, SSE streaming |
 | Database | **PostgreSQL 16** (JSONB for flexible payloads) |
 | Schemas | **Pydantic v2** |
 | Dashboard | **Streamlit** |
-| Packaging / CI | **Docker Compose** · **GitHub Actions** (mocked LLM) |
+| Packaging / CI | **Docker Compose** · **GitHub Actions** (offline: no LLM or search calls; tests use a recorded real run) |
 | Quality | pytest, respx, ruff, mypy, pip-audit |
 
 Dev environment: Windows 11 · VS Code · PowerShell · Docker Desktop (WSL2).
@@ -60,9 +62,9 @@ Dev environment: Windows 11 · VS Code · PowerShell · Docker Desktop (WSL2).
 ## 5. Quick start (Windows / PowerShell)
 
 ```powershell
-git clone https://github.com/pratikpatel18/multi-agent-research.git
-cd multi-agent-research
-copy .env.example .env        # fill ANTHROPIC_API_KEY, TAVILY_API_KEY, POSTGRES_PASSWORD, API_KEY
+git clone https://github.com/pratikpatel18/ResearchAgent.git
+cd ResearchAgent
+copy .env.example .env        # fill GROQ_API_KEY, TAVILY_API_KEY, POSTGRES_PASSWORD, API_KEY
 docker compose up -d --build
 # API docs  → http://localhost:8000/docs
 # Dashboard → http://localhost:8501
