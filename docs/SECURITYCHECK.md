@@ -42,7 +42,7 @@ Walked through on 2026-12-15 (Phase 16). Each tick names its evidence; open item
 - [x] `.env.example` contains **no real values** (placeholders only)
 - [x] Git history scanned (all 36 commits): `.env` never committed; no real Groq, Tavily or SerpAPI key, no `gsk_`/`xai-`/`AIza`/`sk-`/`ghp_` key and no private key anywhere; the one `tvly-` match is a made-up string in a redaction unit test
 - [x] Startup fails fast on missing required settings (`test_missing_required_env_names_variable`)
-- [ ] Any key exposed during development has been **rotated**: provider keys were never committed, but the local `.env` still uses the public `.env.example` placeholders for `API_KEY` and `POSTGRES_PASSWORD` (owner to change)
+- [x] Any key exposed during development has been **rotated**: provider keys were never committed; the public `.env.example` placeholders for `API_KEY` and `POSTGRES_PASSWORD` were replaced on 2026-12-15 (random 43-character values), the database role password changed in both databases, and the placeholder API key revoked there (it now gets 401 `KEY_REVOKED`)
 
 ### Authentication and API
 - [x] Every route except `/health` requires a key: all 19 API routes return 401 without one; FastAPI's schema pages (`/docs`, `/redoc`, `/openapi.json`) are open (accepted, §6); a test fails if any other route opens (`test_security.py`)
