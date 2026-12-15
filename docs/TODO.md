@@ -380,11 +380,24 @@ come from GitHub's per-step results (full logs need a login). Old commits keep t
 - [ ] `/health` < 300 ms while a run executes: 30 checks so far (29 during run `53ac1f2f`, max 41 ms; 1 during `3c3c9581`, 11 ms); a full-run series is still to measure
 - **Gate:** all security tests green ✅; checklist 26/27 (the `/health`-during-a-run check needs a real run); README states what data leaves the machine ✅
 
-## Phase 17: Benchmark and evaluation (4 days)
-- [ ] Write 15–20 queries in `benchmarks/queries.yaml` **before** running; freeze code and prompt versions; tag the commit
-- [ ] `benchmarks/run_benchmark.py`; run it; keep the DB dump
-- [ ] Time 3 manual baselines first; spot-check ~50 claims (random, stratified) and record `claim_labels`; report 95 % intervals and per-status grounding
-- [ ] Generate `benchmarks/results.md`; compute summaries from the SQL views
+## Phase 17: Benchmark and evaluation (4 days) 🟡 tooling and question set done; runs not started
+- [x] 15 queries in `benchmarks/queries.yaml` (9 competitor, 3 sales-call, 3 regulatory; easy/medium/hard), written before
+  any run. Three first drafts were replaced because the dev database showed they had been run while tuning
+  (Mixpanel/Amplitude/Heap, Linear/Jira/Asana, EU AI Act); none of the 15 has a prior run in either database
+- [x] Config freeze: the benchmark stores code commit (last commit touching the pipeline), prompt versions, models and
+  thresholds; a resume on a different config is refused; uncommitted pipeline changes block a start
+- [ ] Tag the frozen commit
+- [x] `benchmarks/run_benchmark.py`: sequential, resumable across days (`--resume`, `--max-runs`); a run stopped by
+  Groq's daily cap is not recorded and re-runs next time; every other outcome, failures included, is recorded
+- [ ] Run all 15 for real (~3 a day on the free tier: about 5 days); keep the DB dump (`pg_dump`)
+- [ ] Time 3 manual baselines (q01, q10, q13) **before** reading their pipeline output; record with `--baseline`
+- [x] `benchmarks/spot_check.py`: fixed-seed stratified sample (≥ 10 per status, 50 total) to CSV, import labels to
+  `claim_labels`; the CSV shows the claim and its supporting passages, not the model's rationale
+- [ ] Label the ~50 claims (owner)
+- [x] `benchmarks/report.py` → `results.md`: Wilson 95 % intervals, per-status and weighted grounding, first-pass and
+  final pass rates, "not measured" instead of estimates; checked on 3 real past runs (temporary benchmark row, deleted)
+- [x] `benchmarks/stats.py` unit-tested (Wilson matches EVALUATION.md's 45/50 example; sampling reproducible)
+- [ ] Generate `benchmarks/results.md` from the real benchmark
 - **Gate:** [EVALUATION.md](EVALUATION.md) protocol fully followed; `results.md` contains real numbers with n, date, models and caveats
 
 ## Phase 18: Polish and portfolio (3 days)

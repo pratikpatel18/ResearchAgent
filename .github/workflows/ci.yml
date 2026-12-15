@@ -26,7 +26,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: psql postgresql://research:ci@localhost/research -f db/schema.sql
       - run: ruff check .
-      - run: mypy api agents graph tools schemas services dashboard config.py
+      - run: mypy api agents graph tools schemas services dashboard benchmarks config.py
       # 65 = just under today's 68 %, so a drop fails CI; Phase 15 raises it to the 80 % target (docs/TODO.md)
       - run: pytest -q --cov=agents --cov=tools --cov=graph --cov-fail-under=80
       - run: pip-audit
